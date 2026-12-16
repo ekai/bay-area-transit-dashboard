@@ -14,8 +14,10 @@ import {
 import { firstString } from './actransit/util.js'
 import {
   getScheduledRuns,
+  getTimetableLines,
   getTimetableStops,
   timeIntoRun,
+  type TimetableLine,
   type TimetableStop,
 } from './timetable.js'
 
@@ -73,6 +75,8 @@ export interface Departure {
   /** Its name, when that says more than the id: "Mission", "Judah". */
   name?: string
   destination: string
+  /** GTFS direction_id, where there's a timetable to say. */
+  direction?: string
   /** Epoch ms. */
   at: number
   /** Predicted from vehicle positions, rather than the timetable. */
@@ -89,6 +93,8 @@ export interface StopDepartures {
 
 const BASE = 'https://api.511.org/transit'
 const MAX_DEPARTURES = 8
+/** Of each line, for a stop where only some lines are wanted. */
+const MAX_PER_LINE = 5
 
 /** The most recent RateLimit-Remaining 511 reported, and when. */
 const budget = { remaining: 60, at: 0 }
@@ -504,6 +510,40 @@ export async function getDepartures(ref: StopRef): Promise<StopDepartures> {
   return loading
 }
 
+// ---------------------------------------------------------------- lines
+
+export interface LineChoice extends TimetableLine {
+  agency: Agency
+}
+
+/** Enough to tell which way a line goes, without every short run's end. */
+const MAX_DESTINATIONS = 2
+
+/** The lines at these stops, once each way however many of the stops they call at. */
+export async function getLines(refs: StopRef[]): Promise<LineChoice[]> {
+  requireKey('API_511_TOKEN')
+  const found = new Map<string, LineChoice>()
+  for (const ref of refs) {
+    const { agency, id } = parseRef(ref) ?? {}
+    if (!agency || !id || !fromTimetable(agency)) continue
+    for (const l of await getTimetableLines(agency, id, downloadTimetable(agency))) {
+      const key = `${agency}:${l.line}:${l.direction}`
+      const destinations = [
+        ...(found.get(key)?.destinations ?? []),
+        ...l.destinations.map(tidyDestination),
+      ]
+      found.set(key, { ...l, agency, destinations: [...new Set(destinations)] })
+    }
+  }
+  return [...found.values()]
+    .map((l) => ({ ...l, destinations: l.destinations.slice(0, MAX_DESTINATIONS) }))
+    .sort(
+      (a, b) =>
+        a.line.localeCompare(b.line, 'en', { numeric: true }) ||
+        a.direction.localeCompare(b.direction)
+    )
+}
+
 // ---------------------------------------------------------------- the next few after one
 
 export interface NextDeparture {
@@ -716,16 +756,32 @@ async function timetableAhead(agency: Agency, stop: string, around: number): Pro
   return [...listed, ...extra].sort((a, b) => a.at - b.at)
 }
 
-/** A stop's departures for the operators shown from a timetable (see fromTimetable). */
+/** Only as many as a card without line choices can show: the first few, whatever their line. */
+export const firstFew = (v: StopDepartures): StopDepartures => ({
+  ...v,
+  departures: v.departures.slice(0, MAX_DEPARTURES),
+})
+
+/**
+ * A stop's departures for the operators shown from a timetable (see fromTimetable): the first few,
+ * and the first few of each line each way, which the frequent lines would otherwise crowd out.
+ */
 async function timetableDepartures(agency: Agency, id: string): Promise<Departure[]> {
   const from = Date.now() - 30 * 1000
+  const ofLine = new Map<string, number>()
   return (await timetableAhead(agency, id, Date.now()))
     .filter((d) => !d.dropOffOnly && d.at >= from)
-    .slice(0, MAX_DEPARTURES)
-    .map(({ line, name, destination, at, live, trip }) => ({
+    .filter((d, i) => {
+      const line = `${d.line}:${d.direction ?? ''}`
+      const before = ofLine.get(line) ?? 0
+      ofLine.set(line, before + 1)
+      return i < MAX_DEPARTURES || before < MAX_PER_LINE
+    })
+    .map(({ line, name, destination, direction, at, live, trip }) => ({
       line,
       ...(name ? { name } : {}),
       destination: destination ?? `Route ${line}`,
+      ...(direction === undefined ? {} : { direction }),
       at,
       live,
       trip,

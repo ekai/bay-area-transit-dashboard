@@ -2,8 +2,10 @@ import { Router } from 'express'
 import { apiKey } from '../lib/keys.js'
 import {
   describe511Error,
+  firstFew,
   fitStops,
   getDepartures,
+  getLines,
   getNextDepartures,
   isAgency,
   parseRef,
@@ -58,19 +60,48 @@ router.get('/nearest', async (req, res) => {
   res.json({ stops: await startingStops(agencies) })
 })
 
-/** GET /api/transit/departures?stops=SF:16992,GG:44002 */
-router.get('/departures', async (req, res) => {
-  const { stops } = req.query
-  const refs = typeof stops === 'string' ? [...new Set(stops.split(','))] : []
-  if (refs.length === 0 || !refs.every((r): r is StopRef => parseRef(r) !== null)) {
+/** "SF:16992,GG:44002" → both, or null if there's one it doesn't know. */
+function parseStops(v: unknown): StopRef[] | null {
+  const refs = typeof v === 'string' ? [...new Set(v.split(','))] : []
+  return refs.length > 0 && refs.every((r): r is StopRef => parseRef(r) !== null) ? refs : null
+}
+
+/** GET /api/transit/lines?stops=SF:16992,SF:17217 — to choose from, for a stop on the card. */
+router.get('/lines', async (req, res) => {
+  const refs = parseStops(req.query.stops)
+  if (!refs || fitStops(refs).length < refs.length) {
     res.status(400).json({ error: 'Unknown stop' })
     return
   }
+  try {
+    res.json({ lines: await getLines(refs) })
+  } catch (err) {
+    console.log('[transit] lines failed:', err instanceof Error ? err.message : err)
+    res.status(502).json({ error: 'Couldn’t load the timetable from 511' })
+  }
+})
+
+/**
+ * GET /api/transit/departures?stops=SF:16992,GG:44002&everyLine=GG:44002 — the next few at each
+ * stop, and at those in `everyLine` the next few of each line too, for the card to choose from.
+ */
+router.get('/departures', async (req, res) => {
+  const refs = parseStops(req.query.stops)
+  if (!refs) {
+    res.status(400).json({ error: 'Unknown stop' })
+    return
+  }
+  const everyLine = new Set(parseStops(req.query.everyLine))
   if (fitStops(refs).length < refs.length) {
     res.status(400).json({ error: 'That’s more stops than one card can show' })
     return
   }
-  const results = await Promise.all(refs.map(getDepartures))
+  const results = await Promise.all(
+    refs.map(async (ref) => {
+      const all = await getDepartures(ref)
+      return everyLine.has(ref) ? all : firstFew(all)
+    })
+  )
   res.json({ stops: results, quotaLow: quotaLow() })
 })
 

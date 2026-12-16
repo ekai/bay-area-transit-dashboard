@@ -8,11 +8,14 @@ import {
   badgeText,
   departureClock,
   departureWait,
+  isOnLine,
+  lineNames,
   type Agency,
 } from '../lib/transit'
 import { reloadOnReturn } from '../lib/visibility'
 import Card from './Card'
 import IconButton from './IconButton'
+import LineChoices from './LineChoices'
 import NeedsKey, { type KeyName } from './NeedsKey'
 import NextDeparturesModal, { type DepartureRef } from './NextDeparturesModal'
 
@@ -29,12 +32,16 @@ export interface StopChoice {
    */
   name: string
   ids: string[]
+  /** The lines to show there, "SF:N:0"; all of them when absent. */
+  lines?: string[]
 }
 
 interface Departure {
   line: string
   name?: string
   destination: string
+  /** Which way along the line, where 511's timetable says. */
+  direction?: string
   at: number
   live: boolean
   /** GTFS trip id, to find this run among the line's later ones. */
@@ -69,7 +76,13 @@ function loadStops(key: string): StopChoice[] | null {
         (s): s is StopChoice =>
           s && typeof s.name === 'string' && Array.isArray(s.ids) && s.ids.length > 0
       )
-      if (valid.length) return valid
+      if (valid.length) {
+        return valid.map(({ name, ids, lines }) =>
+          Array.isArray(lines) && lines.length > 0 && lines.every((l) => typeof l === 'string')
+            ? { name, ids, lines }
+            : { name, ids }
+        )
+      }
     }
   } catch {
     /** Unreadable or storage disabled: the default stops. */
@@ -113,7 +126,11 @@ function StopPicker({
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<StopChoice[]>([])
   const [error, setError] = useState<string | null>(null)
+  /** The stop whose lines are being chosen. */
+  const [open, setOpen] = useState<string | null>(null)
   const used = stops.flatMap((s) => s.ids)
+  /** Caltrain's "lines" are kinds of train, all worth seeing. */
+  const hasLines = !LIVE_ONLY.some((a) => agencies.split(',').includes(a))
 
   /** Debounced search; a reply to an older query can't overwrite a newer one. */
   useEffect(() => {
@@ -143,16 +160,48 @@ function StopPicker({
   return (
     <div className="mb-3 rounded-lg bg-slate-900/60 p-3">
       <ul className="mb-2 space-y-1">
-        {stops.map((s) => (
-          <li key={s.ids.join()} className="flex items-center gap-2 text-sm">
-            <span className="min-w-0 flex-1 truncate text-slate-200">{s.name}</span>
-            <IconButton
-              icon="✖️"
-              label={`Remove ${s.name}`}
-              onClick={() => onChange(stops.filter((x) => x !== s))}
-            />
-          </li>
-        ))}
+        {stops.map((s) => {
+          const key = s.ids.join()
+          return (
+            <li key={key} className="text-sm">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-slate-200">{s.name}</span>
+                {hasLines && (
+                  <button
+                    type="button"
+                    aria-expanded={open === key}
+                    aria-label={`Choose lines at ${s.name}`}
+                    onClick={() => setOpen(open === key ? null : key)}
+                    className="max-w-[45%] shrink-0 truncate rounded px-1.5 py-1 text-xs text-sky-400 hover:bg-slate-700/60"
+                  >
+                    {s.lines ? lineNames(s.lines) : 'All lines'} {open === key ? '▴' : '▾'}
+                  </button>
+                )}
+                <IconButton
+                  icon="✖️"
+                  label={`Remove ${s.name}`}
+                  onClick={() => onChange(stops.filter((x) => x !== s))}
+                />
+              </div>
+              {open === key && (
+                <LineChoices
+                  stopName={s.name}
+                  ids={s.ids}
+                  chosen={s.lines ?? []}
+                  onChange={(lines) =>
+                    onChange(
+                      stops.map((x) =>
+                        x === s
+                          ? { name: s.name, ids: s.ids, ...(lines.length ? { lines } : {}) }
+                          : x
+                      )
+                    )
+                  }
+                />
+              )}
+            </li>
+          )
+        })}
         {stops.length === 0 && <li className="text-sm text-slate-500">No stops yet</li>}
       </ul>
       <input
@@ -176,6 +225,7 @@ function StopPicker({
                   disabled={added || full !== null}
                   onClick={() => {
                     onChange([...stops, s])
+                    setOpen(s.ids.join())
                     setQuery('')
                   }}
                   className="w-full rounded px-2 py-1 text-left text-sm text-slate-300 hover:bg-slate-700/60 disabled:cursor-not-allowed disabled:opacity-40"
@@ -228,6 +278,7 @@ export default function TransitCard({ agencies, title, icon, storageKey, example
   const [data, setData] = useState<DeparturesResponse | null>(null)
   const [openDeparture, setOpenDeparture] = useState<DepartureRef | null>(null)
   const ids = stops.flatMap((s) => s.ids).join(',')
+  const everyLine = stops.flatMap((s) => (s.lines ? s.ids : [])).join(',')
   const severalOperators = agencies.includes(',')
 
   /** Only until stops are picked here: the server knows what's near home, or where to start. */
@@ -259,7 +310,9 @@ export default function TransitCard({ agencies, title, icon, storageKey, example
     let current = true
     const load = async () => {
       try {
-        const r = await fetch(`/api/transit/departures?stops=${ids}`)
+        const r = await fetch(
+          `/api/transit/departures?stops=${ids}${everyLine && `&everyLine=${everyLine}`}`
+        )
         const body = (await r.json()) as DeparturesResponse
         if (current) setData(body)
       } catch {
@@ -275,11 +328,12 @@ export default function TransitCard({ agencies, title, icon, storageKey, example
       clearInterval(timer)
       stop()
     }
-  }, [ids])
+  }, [ids, everyLine])
 
   const saveStops = (next: StopChoice[]) => {
     setPicked(next)
-    setData(null)
+    /** Choosing lines leaves the stops as they were, and their departures on screen. */
+    if (next.flatMap((s) => s.ids).join(',') !== ids) setData(null)
     try {
       localStorage.setItem(storageKey, JSON.stringify(next))
     } catch {
@@ -332,6 +386,9 @@ export default function TransitCard({ agencies, title, icon, storageKey, example
             const departures = stop.ids
               .flatMap((id) => (byId.get(id)?.departures ?? []).map((d) => ({ ...d, stopId: id })))
               .filter((d) => d.at >= now - 30 * 1000)
+              .filter(
+                (d) => !stop.lines || isOnLine(stop.lines, { ...d, agency: agencyOf(d.stopId) })
+              )
               .sort((a, b) => a.at - b.at)
               .slice(0, stop.ids.length > 2 ? PER_STATION : PER_STOP)
             return (
@@ -339,12 +396,19 @@ export default function TransitCard({ agencies, title, icon, storageKey, example
                 <h3 className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-sm text-slate-300">
                   {stop.name}
                   {/** Where there's more than one, each departure says whose it is instead. */}
-                  {severalOperators && !shared && (
-                    <span className="text-xs text-slate-500">{operators(stop.ids)}</span>
-                  )}
+                  <span className="text-xs text-slate-500">
+                    {[
+                      severalOperators && !shared && operators(stop.ids),
+                      stop.lines && `${lineNames(stop.lines)} only`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
                 </h3>
                 {departures.length === 0 ? (
-                  <p className="text-sm text-slate-500">No departures right now</p>
+                  <p className="text-sm text-slate-500">
+                    {stop.lines ? 'Nothing coming up on these lines' : 'No departures right now'}
+                  </p>
                 ) : (
                   <ul className="space-y-1.5">
                     {departures.map((d, i) => {

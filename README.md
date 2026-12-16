@@ -34,10 +34,11 @@ first time you open it, and starts from what's nearby (see [Your location](#your
   of the Bay Bridge or the Golden Gate Bridge (Parks Conservancy's Crissy Field camera). Near
   Alameda, also the Webster/Posey tubes: incidents, Caltrans news and cameras
 - **Buses & Light Rail** — SF Muni, VTA, Golden Gate Transit and Marin Transit on one card: pick
-  stops from any of them on each device, and where two share a stop, their departures are listed
-  together. It starts at the stop nearest home, or the nearest of Embarcadero station, San Rafael
-  Transit Center and Diridon Station. Departures come from the timetable, with live times where 511
-  has them ("sched" marks the rest). Tap one for the next three of that line
+  stops from any of them on each device, and only the lines you ride there if you like. Where two
+  share a stop, their departures are listed together. It starts at the stop nearest home, or the
+  nearest of Embarcadero station, San Rafael Transit Center and Diridon Station. Departures come
+  from the timetable, with live times where 511 has them ("sched" marks the rest). Tap one for the
+  next three of that line
 - **Caltrain** — Real-time departures (511) for stations you pick on each device, starting at the one
   nearest home within 6 miles, or San Francisco (4th & King). Tap a departure for the next three
   trains after it, from the timetable past the live feed

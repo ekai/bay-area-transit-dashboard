@@ -11,6 +11,35 @@ export type Agency = keyof typeof AGENCY_NAMES
 /** Whose stop it is: "SF:16992" → "SF". */
 export const agencyOf = (stop: string) => stop.slice(0, stop.indexOf(':')) as Agency
 
+/** One way along a line, as a choice of what a stop shows. */
+export interface Line {
+  agency: Agency
+  line: string
+  /** GTFS direction_id, "0" or "1". */
+  direction: string
+  /** Where it goes from there, most often first. */
+  destinations: string[]
+}
+
+/** "SF:N:0", for saving. */
+export const lineId = ({ agency, line, direction }: Omit<Line, 'destinations'>) =>
+  `${agency}:${line}:${direction}`
+
+/** Whether a departure is on one of these. Without its direction, the line will do. */
+export const isOnLine = (
+  chosen: string[],
+  d: { agency: Agency; line: string; direction?: string }
+) => {
+  const { direction } = d
+  return direction === undefined
+    ? chosen.some((id) => id.startsWith(`${d.agency}:${d.line}:`))
+    : chosen.includes(lineId({ ...d, direction }))
+}
+
+/** "SF:N:0", "SF:N:1", "SF:J:0" → "N, J" */
+export const lineNames = (chosen: string[]) =>
+  [...new Set(chosen.map((id) => badgeText(id.split(':')[1])))].join(', ')
+
 /** "SF,SC" → "SF Muni, VTA" */
 export const agencyList = (agencies: string) =>
   agencies

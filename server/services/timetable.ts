@@ -206,6 +206,38 @@ async function timetable(operator: string, download: () => Promise<Buffer>): Pro
 export const getTimetableStops = async (operator: string, download: () => Promise<Buffer>) =>
   (await timetable(operator, download)).stops
 
+export interface TimetableLine {
+  line: string
+  direction: string
+  /** Most often first. */
+  destinations: string[]
+}
+
+/** The lines that can be boarded at a stop, each way they go from it. */
+export async function getTimetableLines(
+  operator: string,
+  stop: string,
+  download: () => Promise<Buffer>
+): Promise<TimetableLine[]> {
+  const tt = await timetable(operator, download)
+  const calls = tt.calls.get(stop) ?? new Uint32Array()
+  const found = new Map<string, { line: string; direction: string; counts: Map<string, number> }>()
+  for (let i = 0; i < calls.length; i += CALL_SIZE) {
+    const packed = calls[i + 1]
+    if (packed & DROP_OFF_ONLY) continue
+    const { line, direction, destination } = tt.trips[calls[i]]
+    const key = `${line}:${direction}`
+    const entry = found.get(key) ?? { line, direction, counts: new Map<string, number>() }
+    const to = tt.destinations[packed >>> DESTINATION_SHIFT] || destination
+    entry.counts.set(to, (entry.counts.get(to) ?? 0) + 1)
+    found.set(key, entry)
+  }
+  return [...found.values()].map(({ counts, ...l }) => ({
+    ...l,
+    destinations: [...counts].sort((a, b) => b[1] - a[1]).map(([to]) => to),
+  }))
+}
+
 /** How long after a run starts it's due at a stop, in ms; null if it doesn't call there. */
 export async function timeIntoRun(
   operator: string,
