@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+.wyze-tokens/
+*.log
+.DS_Store
+._*
+data/

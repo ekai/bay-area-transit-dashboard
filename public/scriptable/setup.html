@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard widgets setup</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px 48px;
+        background: #0f172a;
+        color: #e2e8f0;
+        font:
+          16px/1.55 -apple-system,
+          system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 560px;
+        margin: 0 auto;
+      }
+      h1 {
+        color: #38bdf8;
+        font-size: 24px;
+        margin: 0 0 4px;
+      }
+      p.lede {
+        color: #94a3b8;
+        margin: 0 0 24px;
+      }
+      ol {
+        padding-left: 22px;
+      }
+      li {
+        margin-bottom: 16px;
+      }
+      pre {
+        background: #1e293b;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 12px;
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-all;
+        margin: 8px 0;
+        user-select: all;
+      }
+      button {
+        background: #0284c7;
+        color: #fff;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 16px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .done {
+        color: #34d399;
+        margin-left: 8px;
+      }
+      .note {
+        color: #94a3b8;
+        font-size: 14px;
+      }
+      .warning {
+        border: 1px solid #b45309;
+        border-radius: 10px;
+        padding: 12px;
+        color: #fcd34d;
+      }
+      a {
+        color: #7dd3fc;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Dashboard widgets</h1>
+      <p class="lede">
+        Two Scriptable widgets: <strong>Commute</strong> (medium, Home Screen — BART, ferry, bus,
+        drive time and alerts) and <strong>BART</strong> (Lock Screen — a live countdown to the next
+        train).
+      </p>
+      <p id="address" class="warning" hidden>
+        Open this page on your iPhone, at the address you use for the dashboard there. The widgets
+        will use the address this page was opened at, and <strong id="host"></strong> only works on
+        this computer.
+      </p>
+      <ol>
+        <li>Install <strong>Scriptable</strong> from the App Store (free).</li>
+        <li>
+          Copy the installer:
+          <pre id="installer"></pre>
+          <button type="button" id="copy">Copy installer</button
+          ><span id="copied" class="done"></span>
+        </li>
+        <li>
+          In Scriptable, tap <strong>+</strong>, paste, and tap <strong>▶︎</strong>. It downloads
+          both widgets and saves them as scripts named <strong>Commute</strong> and
+          <strong>BART</strong>. (You can delete the installer script afterwards, or keep it and run
+          it again to update the widgets.)
+        </li>
+        <li>
+          Long-press the Home Screen › <strong>Edit</strong> › <strong>Add Widget</strong> ›
+          <strong>Scriptable</strong> › the <strong>medium</strong> size. Then long-press the new
+          widget › <strong>Edit Widget</strong> › <strong>Script</strong>: <strong>Commute</strong>.
+        </li>
+        <li>
+          For the Lock Screen countdown: long-press the Lock Screen › <strong>Customize</strong> ›
+          <strong>Lock Screen</strong> › tap the widget area under the clock ›
+          <strong>Scriptable</strong> › add the <strong>rectangular</strong> (or round) widget. Tap
+          it, choose <strong>Script</strong>: <strong>BART</strong>, then tap <strong>Done</strong>.
+        </li>
+      </ol>
+      <p class="note">
+        When the phone can’t reach the dashboard, the widgets show their last data, marked
+        “offline”. Each shows what its card on the dashboard does. The scripts are at
+        <a href="Commute.js">Commute.js</a> and <a href="BART.js">BART.js</a>.
+      </p>
+    </main>
+    <script>
+      const base = new URL('.', location.href).href
+      if (/^(localhost|127\.|\[::1\])/.test(location.hostname)) {
+        document.getElementById('host').textContent = location.hostname
+        document.getElementById('address').hidden = false
+      }
+      /**
+       * One line with semicolons and no // comments, so it survives the clipboard intact. It
+       * downloads each script and saves it next to itself — in iCloud or on the device, wherever
+       * Scriptable keeps scripts — replacing any older copy.
+       */
+      const installer =
+        `const base='${base}';const names=['Commute','BART'];const a=new Alert();a.addAction('OK');` +
+        `try{let fm=FileManager.local();` +
+        `try{const ic=FileManager.iCloud();if(ic.isFileStoredIniCloud(module.filename))fm=ic;}catch(e){}` +
+        `for(const n of names){const code=await new Request(base+n+'.js').loadString();` +
+        `if(!code.includes('ListWidget'))throw new Error('unexpected response for '+n);` +
+        `fm.writeString(module.filename.replace(/[^/]+$/,n+'.js'),code);}` +
+        `a.title='Widgets installed';` +
+        `a.message='Commute (Home Screen, medium) and BART (Lock Screen) are ready to add.';}` +
+        `catch(e){a.title='Install failed';a.message=String(e)+' (Can this phone open the dashboard?)';}` +
+        `await a.present();`
+      document.getElementById('installer').textContent = installer
+      document.getElementById('copy').addEventListener('click', async () => {
+        const msg = document.getElementById('copied')
+        try {
+          await navigator.clipboard.writeText(installer)
+          msg.textContent = 'Copied'
+        } catch {
+          msg.textContent = 'Long-press the text above and copy it'
+        }
+      })
+    </script>
+  </body>
+</html>

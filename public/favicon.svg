@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e3a5f"/>
+      <stop offset="0.62" stop-color="#1e293b"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#sky)"/>
+  <circle cx="790" cy="230" r="78" fill="#fbbf24"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M366 364 V650 M403 421 V650 M439 462 V650 M476 487 V650 M512 495 V650 M548 487 V650 M585 462 V650 M621 421 V650 M658 364 V650 M122 562 V650 M174 536 V650 M226 482 V650 M278 400 V650 M746 400 V650 M798 482 V650 M850 536 V650 M902 562 V650" stroke="#7dd3fc" stroke-width="9" opacity="0.85"/>
+    <path d="M70 560 Q200 600 330 290 Q512 700 694 290 Q824 600 954 560" stroke="#38bdf8" stroke-width="22"/>
+    <path d="M330 270 V700 M694 270 V700" stroke="#38bdf8" stroke-width="44"/>
+    <path d="M40 650 H984" stroke="#e0f2fe" stroke-width="30"/>
+    <path d="M-20 780 q45 -26 90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 M25 860 q45 -26 90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 M-20 940 q45 -26 90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0 t90 0" stroke="#0ea5e9" stroke-width="16" opacity="0.55"/>
+  </g>
+</svg>

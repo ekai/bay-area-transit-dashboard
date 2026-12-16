@@ -1,0 +1,8 @@
+dist
+node_modules
+.wyze-tokens
+package-lock.json
+**/._*
+
+# Local Claude Code settings, rewritten by the app
+.claude

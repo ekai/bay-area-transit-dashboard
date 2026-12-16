@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-primary: #0f172a;
+  --bg-card: #1e293b;
+  --text-primary: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent-blue: #38bdf8;
+  --accent-amber: #fbbf24;
+  --accent-green: #34d399;
+  --accent-red: #f87171;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  min-height: 100vh;
+}
+
+/* Leaflet maps, restyled to match the dark cards. */
+.leaflet-container {
+  background: #0f172a;
+  font-family: inherit;
+}
+.leaflet-bar a,
+.leaflet-bar a:hover {
+  background: #1e293b;
+  color: #e2e8f0;
+  border-bottom-color: #334155;
+}
+.leaflet-bar a:hover {
+  background: #334155;
+}
+.leaflet-bar {
+  border: 1px solid #475569 !important;
+}
+.leaflet-container .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.75);
+  color: #94a3b8;
+  font-size: 9px;
+}
+.leaflet-control-attribution a {
+  color: #7dd3fc;
+}
+.leaflet-tooltip.map-tip {
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #475569;
+  font-size: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+.leaflet-tooltip-top.map-tip::before {
+  border-top-color: #475569;
+}
+/* Incident descriptions on the route map run long: wrap them. */
+.leaflet-tooltip.route-tip {
+  white-space: normal;
+  width: max-content;
+  max-width: min(18rem, 70vw);
+}
+
+/* 511 incident markers on the route map; red-ringed when 511 rates them major. */
+.route-incident {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: #0f172a;
+  border: 2px solid #f59e0b;
+  font-size: 13px;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.route-incident.major {
+  border-color: #ef4444;
+}
+
+/* While a card is being dragged, iframes (the Bay Bridge cam) must not swallow the pointer. */
+.dragging-cards iframe {
+  pointer-events: none;
+}
+
+/*
+ * Padding that also clears the notch, status bar and home indicator when the dashboard runs as a
+ * Home Screen app (viewport-fit=cover). Set the normal padding with --safe-pad; in a regular browser
+ * tab the insets are 0 and it is just that padding.
+ */
+.safe-area-pad {
+  padding-top: max(var(--safe-pad, 0px), env(safe-area-inset-top));
+  padding-right: max(var(--safe-pad, 0px), env(safe-area-inset-right));
+  padding-bottom: max(var(--safe-pad, 0px), env(safe-area-inset-bottom));
+  padding-left: max(var(--safe-pad, 0px), env(safe-area-inset-left));
+}
