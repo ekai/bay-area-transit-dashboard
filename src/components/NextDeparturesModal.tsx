@@ -55,7 +55,6 @@ export default function NextDeparturesModal({ departure, onClose }: Props) {
   const [error, setError] = useState<string | null>(null)
   const now = useNow()
   const isTrain = agency === 'CT'
-  const saysWhere = agency !== 'SF'
 
   useEffect(() => {
     /** Ignore a response that lands after the modal closed. */
@@ -87,21 +86,19 @@ export default function NextDeparturesModal({ departure, onClose }: Props) {
         {departureClock(d.at, now)}
         {selected && <span className="ml-2 text-xs text-sky-300">selected</span>}
         {!d.live && <span className="ml-2 text-xs text-slate-500">scheduled</span>}
-        {saysWhere && (
-          <span className="mt-1 flex items-center gap-2">
-            {isTrain && (
-              <span
-                className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none text-white"
-                style={{ backgroundColor: badgeColor(agency, d.line) }}
-              >
-                {badgeText(d.line)}
-              </span>
-            )}
-            {d.destination && (
-              <span className="truncate text-xs text-slate-400">{shortStation(d.destination)}</span>
-            )}
-          </span>
-        )}
+        <span className="mt-1 flex items-center gap-2">
+          {isTrain && (
+            <span
+              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none text-white"
+              style={{ backgroundColor: badgeColor(agency, d.line) }}
+            >
+              {badgeText(d.line)}
+            </span>
+          )}
+          {d.destination && (
+            <span className="truncate text-xs text-slate-400">{shortStation(d.destination)}</span>
+          )}
+        </span>
       </span>
       <span
         className={`shrink-0 text-sm ${selected ? 'font-bold text-sky-300' : 'text-slate-300'}`}

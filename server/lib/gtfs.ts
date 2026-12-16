@@ -1,8 +1,7 @@
-import { parse as parseStream } from 'csv-parse'
 import { parse } from 'csv-parse/sync'
 import unzipper from 'unzipper'
 
-/** Reading GTFS timetables (the ferry, Caltrain, VTA and Marin bus cards): the zip, its calendar, dates. */
+/** Reading GTFS timetables (the ferry, Caltrain, and Buses & Light Rail cards): the zip, its calendar, dates. */
 
 const TZ = 'America/Los_Angeles'
 
@@ -64,27 +63,39 @@ export async function readGtfs<T extends string>(
 }
 
 /**
- * Goes through a table a row at a time, with only the columns asked for. VTA's stop times are 21 MB,
- * which read at once would hold up every other request for seconds and take hundreds of MB.
+ * Goes through a table a row at a time, giving only the columns asked for, in that order ('' for one
+ * it lacks). SF Muni's stop times are 94 MB, which read at once would hold up every other request for
+ * seconds and take hundreds of MB.
  */
-export async function eachGtfsRow<C extends string>(
+export async function eachGtfsRow(
   zip: Buffer,
   table: string,
-  columns: readonly C[],
-  onRow: (row: Partial<Record<C, string>>) => void
+  columns: readonly string[],
+  onRow: (cells: string[]) => void
 ): Promise<void> {
   const directory = await unzipper.Open.buffer(trimZipTrailer(zip))
   const file = directory.files.find((f) => f.path.endsWith(`${table}.txt`))
   if (!file) return
-  const wanted = new Set<string>(columns)
-  const rows = file.stream().pipe(
-    parseStream({
-      columns: (header: string[]) => header.map((h) => (wanted.has(h) ? h : false)),
-      skip_empty_lines: true,
-      bom: true,
-    })
-  )
-  for await (const row of rows) onRow(row as Partial<Record<C, string>>)
+  /** Quotes are rare in these, and splitting at the commas is several times faster than parsing. */
+  const cellsOf = (line: string) =>
+    line.includes('"') ? (parse(line) as string[][])[0] : line.split(',')
+  let at: number[] | null = null
+  const read = (text: string) => {
+    const line = text.endsWith('\r') ? text.slice(0, -1) : text
+    if (!line) return
+    const cells = cellsOf(line)
+    if (at) onRow(at.map((i) => cells[i] ?? ''))
+    else at = columns.map((c) => cells.indexOf(c))
+  }
+  /** This also drops the byte-order mark. */
+  const decoder = new TextDecoder()
+  let rest = ''
+  for await (const chunk of file.stream()) {
+    const lines = (rest + decoder.decode(chunk as Buffer, { stream: true })).split('\n')
+    rest = lines.pop() ?? ''
+    lines.forEach(read)
+  }
+  read(rest)
 }
 
 /**

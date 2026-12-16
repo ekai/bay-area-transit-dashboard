@@ -78,7 +78,7 @@ function loadStops(key: string): StopChoice[] | null {
 }
 
 /** Not from a timetable: each of their stops is a 511 request of its own, so a card takes fewer. */
-const LIVE_ONLY: Agency[] = ['SF', 'CT']
+const LIVE_ONLY: Agency[] = ['CT']
 /** Matching the server. */
 const MAX_STOPS = 24
 const MAX_LIVE_STOPS = 4

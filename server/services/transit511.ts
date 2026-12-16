@@ -12,7 +12,12 @@ import {
   timeFromJourney,
 } from './actransit/siri.js'
 import { firstString } from './actransit/util.js'
-import { getScheduledRuns, getTimetableStops, type TimetableStop } from './timetable.js'
+import {
+  getScheduledRuns,
+  getTimetableStops,
+  timeIntoRun,
+  type TimetableStop,
+} from './timetable.js'
 
 const require = createRequire(import.meta.url)
 const gtfs = require('gtfs-realtime-bindings')
@@ -37,9 +42,10 @@ export const AGENCIES = {
 export type Agency = keyof typeof AGENCIES
 /**
  * Shown from the timetable with live times over it, rather than live alone: many of their buses are
- * too far apart. One request covers all of an operator's stops, where StopMonitoring takes one each.
+ * too far apart, and it says which only let people off. One request covers all of an operator's
+ * stops, where StopMonitoring takes one each.
  */
-const fromTimetable = (agency: Agency) => ['GG', 'MA', 'SC'].includes(agency)
+const fromTimetable = (agency: Agency) => ['SF', 'GG', 'MA', 'SC'].includes(agency)
 export const isAgency = (v: unknown): v is Agency =>
   typeof v === 'string' && Object.keys(AGENCIES).includes(v)
 
@@ -506,7 +512,7 @@ export interface NextDeparture {
   /** Epoch ms. */
   at: number
   live: boolean
-  /** Where there's a timetable; the trip updates feed doesn't say where a run ends. */
+  /** From the timetable; the trip updates feed doesn't say where a run ends. */
   destination?: string
 }
 
@@ -528,15 +534,17 @@ const STOP_SKIPPED = 1
 interface Upcoming {
   /** Stop id → every predicted departure there, in order. */
   byStop: Map<string, NextDeparture[]>
-  /** Trip id → the earliest time predicted for it anywhere, epoch ms. */
-  starts: Map<string, number>
+  /** Trip id → the first of its predictions: where, and when in epoch ms. */
+  firsts: Map<string, { stop: string; at: number }>
   canceled: Set<string>
+  /** "trip stop" for the stops that a run will pass by. */
+  skipped: Set<string>
 }
 
 /**
  * An operator's whole trip updates feed, indexed by stop. StopMonitoring lists only three
  * departures per line; this has every run for the next couple of hours, for one request however
- * many stops are looked at. SF Muni's is about 1 MB, so it's read only when someone opens the popup.
+ * many stops are looked at.
  */
 const upcomingCache = createTtlCache<Upcoming>({
   ttlMs: departuresTtl,
@@ -547,8 +555,9 @@ async function loadUpcoming(agency: Agency): Promise<Upcoming> {
   const res = await fetch511(`tripupdates?agency=${agency}`)
   const feed = gtfs.transit_realtime.FeedMessage.decode(new Uint8Array(await res.arrayBuffer()))
   const byStop: Upcoming['byStop'] = new Map()
-  const starts: Upcoming['starts'] = new Map()
+  const firsts: Upcoming['firsts'] = new Map()
   const canceled = new Set<string>()
+  const skipped = new Set<string>()
   for (const { tripUpdate } of feed.entity as TripUpdateEntity[]) {
     const { tripId, routeId, scheduleRelationship } = tripUpdate?.trip ?? {}
     if (!tripId) continue
@@ -558,10 +567,14 @@ async function loadUpcoming(agency: Agency): Promise<Upcoming> {
     }
     if (!routeId) continue
     for (const s of tripUpdate?.stopTimeUpdate ?? []) {
+      if (s.scheduleRelationship === STOP_SKIPPED) {
+        skipped.add(`${tripId} ${s.stopId}`)
+        continue
+      }
       /** Protobuf int64s arrive as Long objects; an absent time reads as 0. */
       const at = (Number(s.departure?.time ?? 0) || Number(s.arrival?.time ?? 0)) * 1000
-      if (!s.stopId || !at || s.scheduleRelationship === STOP_SKIPPED) continue
-      starts.set(tripId, Math.min(at, starts.get(tripId) ?? Infinity))
+      if (!s.stopId || !at) continue
+      if (at < (firsts.get(tripId)?.at ?? Infinity)) firsts.set(tripId, { stop: s.stopId, at })
       const list = byStop.get(s.stopId)
       const departure = { trip: tripId, line: routeId, at, live: true }
       if (list) list.push(departure)
@@ -569,7 +582,7 @@ async function loadUpcoming(agency: Agency): Promise<Upcoming> {
     }
   }
   for (const list of byStop.values()) list.sort((a, b) => a.at - b.at)
-  return { byStop, starts, canceled }
+  return { byStop, firsts, canceled, skipped }
 }
 
 /** Trip ids repeat daily, so a live time only belongs to a scheduled one this close to it. */
@@ -583,15 +596,33 @@ const SAME_RUN_MS = 6 * 60 * 60 * 1000
 const TOO_EARLY_MS = 5 * 60 * 1000
 
 /** Far enough to reach Monday from a Friday night, at a stop with only weekday buses. */
-const DAYS_AHEAD: Partial<Record<Agency, number>> = { GG: 3, MA: 3, SC: 3 }
+const DAYS_AHEAD: Partial<Record<Agency, number>> = { SF: 3, GG: 3, MA: 3, SC: 3 }
 
 const downloadTimetable = (agency: Agency) => async () =>
   Buffer.from(await (await fetch511(`datafeeds?operator_id=${agency}`)).arrayBuffer())
 
-/** "San Francisco Financial District" → "SF Financial District": the end is what tells them apart. */
-const shortCity = (destination: string) => destination.replace(/^San Francisco (?=\S)/, 'SF ')
+/**
+ * "San Francisco Financial District" → "SF Financial District": the end is what tells them apart.
+ * SF Muni writes "Drumm + Clay", "Fisherman`s Wharf" and the odd "WEST PORTAL STATION".
+ */
+const tidyDestination = (destination: string) =>
+  (/\p{Ll}/u.test(destination) ? destination : titleCase(destination))
+    .replace(/^San Francisco (?=\S)/, 'SF ')
+    .replace(/ \+ /g, ' & ')
+    .replace(/`/g, '’')
 
-type Run = NextDeparture & { direction?: string; dropOffOnly?: boolean }
+/** SF Muni's routes have names that people use; the others' only list where they go. */
+const routeName = (agency: Agency, name: string) =>
+  agency === 'SF' && name ? { name: titleCase(name) } : {}
+
+type Run = NextDeparture & { name?: string; direction?: string; dropOffOnly?: boolean }
+
+const NOTHING_LIVE: Upcoming = {
+  byStop: new Map(),
+  firsts: new Map(),
+  canceled: new Set(),
+  skipped: new Set(),
+}
 
 /** Nothing this far off has live times yet, so there's no need to spend a request asking. */
 const LIVE_WITHIN_MS = 2 * 60 * 60 * 1000
@@ -609,9 +640,7 @@ async function timetableAhead(agency: Agency, stop: string, around: number): Pro
   const soon =
     scheduled.status === 'rejected' || timetable.some((t) => Math.abs(t.at - now) < LIVE_WITHIN_MS)
   const [live] = await Promise.allSettled([
-    soon
-      ? upcomingCache.get(agency, () => loadUpcoming(agency))
-      : ({ byStop: new Map(), starts: new Map(), canceled: new Set() } as Upcoming),
+    soon ? upcomingCache.get(agency, () => loadUpcoming(agency)) : NOTHING_LIVE,
   ])
   if (live.status === 'rejected' && scheduled.status === 'rejected') throw live.reason
   for (const r of [live, scheduled]) {
@@ -622,33 +651,67 @@ async function timetableAhead(agency: Agency, stop: string, around: number): Pro
       )
     }
   }
-  const predicted = live.status === 'fulfilled' ? (live.value.byStop.get(stop) ?? []) : []
-  const canceled = live.status === 'fulfilled' ? live.value.canceled : new Set<string>()
-  const starts = live.status === 'fulfilled' ? live.value.starts : new Map<string, number>()
+  const upcoming = live.status === 'fulfilled' ? live.value : NOTHING_LIVE
+  const predicted = upcoming.byStop.get(stop) ?? []
   const sameRun = (a: { trip: string; at: number }, b: { trip: string; at: number }) =>
     a.trip === b.trip && Math.abs(a.at - b.at) < SAME_RUN_MS
   /** The nearest in time, since a loop can bring one run past a stop twice. */
-  const closest = (all: NextDeparture[], to: { trip: string; at: number }) =>
+  const closest = <T extends { trip: string; at: number }>(
+    all: T[],
+    to: { trip: string; at: number }
+  ) =>
     all
       .filter((p) => sameRun(p, to))
       .sort((a, b) => Math.abs(a.at - to.at) - Math.abs(b.at - to.at))
       .at(0)
-  const listed = timetable
-    .filter((t) => !(canceled.has(t.trip) && Math.abs(t.at - now) < SAME_RUN_MS))
-    .map((t) => {
-      const prediction = closest(predicted, t)
-      const tooEarly =
-        prediction &&
-        t.startsAt > now &&
-        t.startsAt - (starts.get(t.trip) ?? t.startsAt) > TOO_EARLY_MS &&
-        t.at - prediction.at > TOO_EARLY_MS
-      return {
-        ...t,
-        destination: shortCity(t.destination),
-        live: false,
-        ...(tooEarly ? {} : prediction),
-      }
+  /** The feed can predict just one of those two, which is then only the nearer one's. */
+  const predictionFor = (t: (typeof timetable)[number]) => {
+    const prediction = closest(predicted, t)
+    return prediction && closest(timetable, prediction) === t ? prediction : undefined
+  }
+  const today = (t: { at: number }) => Math.abs(t.at - now) < SAME_RUN_MS
+  /**
+   * Running, with predictions for later stops only: it's early, and has been. (None for this stop
+   * can also mean it's farther off than the predictions go.)
+   */
+  const hasBeen = async (t: { trip: string; at: number; startsAt: number }) => {
+    const first = upcoming.firsts.get(t.trip)
+    if (!first || !today(t) || t.startsAt > now || t.at < now) return false
+    const next = await timeIntoRun(agency, t.trip, first.stop, downloadTimetable(agency))
+    return next !== null && t.at - t.startsAt <= next
+  }
+  /**
+   * Should have started, and there's no sign of it. SF Muni's 511 feed has nearly every run, and most
+   * of those missing never turn up; the others' haven't been checked.
+   */
+  const isNotOut = (t: { trip: string; at: number; startsAt: number }) =>
+    agency === 'SF' &&
+    upcoming.firsts.size > 0 &&
+    today(t) &&
+    t.startsAt <= now &&
+    !upcoming.firsts.has(t.trip)
+  const listed: Run[] = []
+  for (const run of timetable) {
+    const { name, startsAt, ...t } = run
+    if (today(t)) {
+      if (upcoming.canceled.has(t.trip) || upcoming.skipped.has(`${t.trip} ${stop}`)) continue
+    }
+    const prediction = predictionFor(run)
+    if (!prediction && (isNotOut({ ...t, startsAt }) || (await hasBeen({ ...t, startsAt }))))
+      continue
+    const tooEarly =
+      prediction &&
+      startsAt > now &&
+      startsAt - (upcoming.firsts.get(t.trip)?.at ?? startsAt) > TOO_EARLY_MS &&
+      t.at - prediction.at > TOO_EARLY_MS
+    listed.push({
+      ...t,
+      ...routeName(agency, name),
+      destination: tidyDestination(t.destination),
+      live: false,
+      ...(tooEarly ? {} : prediction),
     })
+  }
   const extra = predicted.filter((p) => !timetable.some((t) => sameRun(p, t)))
   return [...listed, ...extra].sort((a, b) => a.at - b.at)
 }
@@ -659,8 +722,9 @@ async function timetableDepartures(agency: Agency, id: string): Promise<Departur
   return (await timetableAhead(agency, id, Date.now()))
     .filter((d) => !d.dropOffOnly && d.at >= from)
     .slice(0, MAX_DEPARTURES)
-    .map(({ line, destination, at, live, trip }) => ({
+    .map(({ line, name, destination, at, live, trip }) => ({
       line,
+      ...(name ? { name } : {}),
       destination: destination ?? `Route ${line}`,
       at,
       live,

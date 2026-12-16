@@ -13,7 +13,8 @@ import { pacificWallTime } from '../lib/pacific.js'
 /**
  * Operators' published timetables, for the departures beyond the live feed, which only lists
  * vehicles running or about to: in the evening that can be fewer Caltrains than the popup needs,
- * and many VTA, Golden Gate Transit and Marin Transit buses are half an hour or more apart all day.
+ * many VTA, Golden Gate Transit and Marin Transit buses are half an hour or more apart all day, and
+ * late at night SF Muni's morning is hours beyond it.
  */
 
 export interface ScheduledRun {
@@ -21,6 +22,8 @@ export interface ScheduledRun {
   trip: string
   /** "Local Weekday", "101", "Blue Line". */
   line: string
+  /** The route's full name, as published: "JUDAH". */
+  name: string
   /** "San Jose Diridon", "San Rafael". */
   destination: string
   /** GTFS direction_id, "0" or "1". */
@@ -39,31 +42,37 @@ export interface TimetableStop {
   point: LatLng | null
 }
 
-type Trip = Pick<ScheduledRun, 'trip' | 'line' | 'destination' | 'direction'> & {
+type Trip = Pick<ScheduledRun, 'trip' | 'line' | 'name' | 'destination' | 'direction'> & {
   serviceId: string
-  /** When it leaves its first stop, "6:05" or "24:05". */
-  start: string
+  /** When it leaves its first stop, in minutes; past midnight counts on from 1440. */
+  start: number
 }
 
-/** Small, and sharing its trip: VTA has 389,000 of these. */
-interface Call {
-  trip: Trip
-  time: string
-  /** Where it says the run goes from here on, when that changes along the way. */
-  destination?: string
-  dropOffOnly: boolean
-}
+/**
+ * One vehicle's call at one stop, as two numbers: SF Muni has 1.6 million of them, which as objects
+ * take 100 MB. The first is its trip's place in `trips`. The second is the minute it leaves, whether
+ * it only lets people off, and which of `destinations` it shows from here on (0: its trip's own).
+ */
+const CALL_SIZE = 2
+const MINUTE_BITS = 12
+const MINUTES = (1 << MINUTE_BITS) - 1
+const DROP_OFF_ONLY = 1 << MINUTE_BITS
+const DESTINATION_SHIFT = MINUTE_BITS + 1
 
 interface Timetable extends ServiceCalendar {
+  trips: Trip[]
+  /** Destinations that a run changes to along the way; the first is empty. */
+  destinations: string[]
   /** Stop id → every call there, any day. */
-  calls: Map<string, Call[]>
+  calls: Map<string, Uint32Array>
   /** The stops where something can be boarded. */
   stops: TimetableStop[]
 }
 
 const timetableCache = createTtlCache<Timetable>({
   ttlMs: 24 * 60 * 60 * 1000,
-  maxEntries: 4,
+  /** Room for every operator shown from one (see AGENCIES), or they'd push each other out. */
+  maxEntries: 6,
 })
 
 /** A failed download isn't tried again for a while: each try spends a 511 request. */
@@ -80,56 +89,95 @@ const CALL_COLUMNS = [
   'pickup_type',
 ] as const
 
+/** "6:05:30" → 365 */
+function minuteOf(time: string): number | null {
+  const [h, m] = (hhmm(time) ?? '').split(':').map(Number)
+  return m === undefined ? null : h * 60 + m
+}
+
 async function loadTimetable(download: () => Promise<Buffer>): Promise<Timetable> {
   const zip = await download()
-  const { trips, stops, services } = await readGtfs(zip, ['trips', 'stops'])
-  const tripOf = new Map(
-    trips.map((t): [string, Trip] => [
-      t.trip_id,
-      {
-        trip: t.trip_id,
-        line: t.route_id,
-        destination: t.trip_headsign,
-        direction: t.direction_id ?? '',
-        serviceId: t.service_id,
-        start: '',
-      },
-    ])
-  )
-  const calls: Timetable['calls'] = new Map()
-  const firstSequence = new Map<Trip, number>()
-  const lastCall = new Map<Trip, { sequence: number; call: Call }>()
-  /** The same few hundred times and destinations over and over: keep one copy of each. */
-  const seen = new Map<string, string>()
-  const shared = (text: string) => {
-    const known = seen.get(text)
-    if (known === undefined) seen.set(text, text)
-    return known ?? text
+  const tables = await readGtfs(zip, ['trips', 'stops', 'routes'])
+  const { stops, services } = tables
+  const routeName = new Map(tables.routes.map((r) => [r.route_id, r.route_long_name ?? '']))
+  const trips = tables.trips.map((t): Trip => ({
+    trip: t.trip_id,
+    line: t.route_id,
+    name: routeName.get(t.route_id) ?? '',
+    destination: t.trip_headsign,
+    direction: t.direction_id ?? '',
+    serviceId: t.service_id,
+    start: 0,
+  }))
+  const tripAt = new Map(trips.map((t, i) => [t.trip, i]))
+  const destinations = ['']
+  const destinationAt = new Map([['', 0]])
+  const stopIds: string[] = []
+  const stopAt = new Map<string, number>()
+  const placeOf = (text: string, list: string[], at: Map<string, number>) => {
+    const known = at.get(text)
+    if (known !== undefined) return known
+    at.set(text, list.length)
+    return list.push(text) - 1
   }
-  await eachGtfsRow(zip, 'stop_times', CALL_COLUMNS, (st) => {
-    const trip = tripOf.get(st.trip_id ?? '')
-    const time = hhmm(st.departure_time || st.arrival_time)
-    if (!trip || !time || !st.stop_id) return
-    const call: Call = { trip, time: shared(time), dropOffOnly: st.pickup_type === '1' }
-    if (st.stop_headsign && st.stop_headsign !== trip.destination) {
-      call.destination = shared(st.stop_headsign)
+  /** Every call in the file's order, with its stop's place in `stopIds`; then sorted out by stop. */
+  let all = new Uint32Array(3 * 65536)
+  let size = 0
+  const firstSequence = new Map<number, number>()
+  const lastCall = new Map<number, { sequence: number; call: number }>()
+  await eachGtfsRow(
+    zip,
+    'stop_times',
+    CALL_COLUMNS,
+    ([tripId, arrival, departure, stop, order, headsign, pickup]) => {
+      const trip = tripAt.get(tripId)
+      const minute = minuteOf(departure || arrival)
+      if (trip === undefined || minute === null || !stop) return
+      const turnsTo = headsign === trips[trip].destination ? '' : headsign
+      if (size === all.length) {
+        const bigger = new Uint32Array(size * 2)
+        bigger.set(all)
+        all = bigger
+      }
+      all[size] = placeOf(stop, stopIds, stopAt)
+      all[size + 1] = trip
+      all[size + 2] =
+        Math.min(minute, MINUTES) |
+        (pickup === '1' ? DROP_OFF_ONLY : 0) |
+        (placeOf(turnsTo, destinations, destinationAt) << DESTINATION_SHIFT)
+      const sequence = Number(order)
+      if (sequence < (firstSequence.get(trip) ?? Infinity)) {
+        firstSequence.set(trip, sequence)
+        trips[trip].start = minute
+      }
+      if (sequence > (lastCall.get(trip)?.sequence ?? -1)) {
+        lastCall.set(trip, { sequence, call: size })
+      }
+      size += 3
     }
-    const list = calls.get(st.stop_id)
-    if (list) list.push(call)
-    else calls.set(shared(st.stop_id), [call])
-    const sequence = Number(st.stop_sequence)
-    if (sequence < (firstSequence.get(trip) ?? Infinity)) {
-      firstSequence.set(trip, sequence)
-      trip.start = call.time
-    }
-    if (sequence > (lastCall.get(trip)?.sequence ?? -1)) lastCall.set(trip, { sequence, call })
-  })
-  for (const { call } of lastCall.values()) call.dropOffOnly = true
+  )
+  for (const { call } of lastCall.values()) all[call + 2] |= DROP_OFF_ONLY
+
+  const counts = new Uint32Array(stopIds.length)
+  const boards = new Set<string>()
+  for (let i = 0; i < size; i += 3) {
+    counts[all[i]]++
+    if (!(all[i + 2] & DROP_OFF_ONLY)) boards.add(stopIds[all[i]])
+  }
+  const lists = [...counts].map((n) => new Uint32Array(n * CALL_SIZE))
+  const filled = new Uint32Array(stopIds.length)
+  for (let i = 0; i < size; i += 3) {
+    const stop = all[i]
+    lists[stop][filled[stop]++] = all[i + 1]
+    lists[stop][filled[stop]++] = all[i + 2]
+  }
   return {
     ...services,
-    calls,
+    trips,
+    destinations,
+    calls: new Map(stopIds.map((id, i) => [id, lists[i]])),
     stops: stops
-      .filter((s) => calls.get(s.stop_id)?.some((c) => !c.dropOffOnly))
+      .filter((s) => boards.has(s.stop_id))
       .map((s) => {
         const point = { lat: Number(s.stop_lat), lng: Number(s.stop_lon) }
         return {
@@ -158,6 +206,34 @@ async function timetable(operator: string, download: () => Promise<Buffer>): Pro
 export const getTimetableStops = async (operator: string, download: () => Promise<Buffer>) =>
   (await timetable(operator, download)).stops
 
+/** How long after a run starts it's due at a stop, in ms; null if it doesn't call there. */
+export async function timeIntoRun(
+  operator: string,
+  trip: string,
+  stop: string,
+  download: () => Promise<Buffer>
+): Promise<number | null> {
+  const tt = await timetable(operator, download)
+  const calls = tt.calls.get(stop) ?? new Uint32Array()
+  let first: number | null = null
+  for (let i = 0; i < calls.length; i += CALL_SIZE) {
+    const run = tt.trips[calls[i]]
+    if (run.trip !== trip) continue
+    const minutes = (calls[i + 1] & MINUTES) - run.start
+    first = Math.min(minutes, first ?? Infinity)
+  }
+  return first === null ? null : first * 60 * 1000
+}
+
+/** Minutes into a service day → epoch ms. Only the two days a year the clocks change need working out. */
+function clockOn(date: string): (minute: number) => number {
+  const clock = (minute: number) =>
+    pacificWallTime(date, `${Math.floor(minute / 60)}:${minute % 60}`)
+  const midnight = clock(0)
+  const steady = clock(MINUTES) === midnight + MINUTES * 60 * 1000
+  return (minute) => (steady ? midnight + minute * 60 * 1000 : clock(minute))
+}
+
 /**
  * Runs due at a stop from the hours before `around` to the end of the day `daysAhead` from now, in
  * order. Yesterday's service counts too: its last runs go past midnight, written as "24:05".
@@ -170,21 +246,25 @@ export async function getScheduledRuns(
   daysAhead = 1
 ): Promise<ScheduledRun[]> {
   const tt = await timetable(operator, download)
-  const calls = tt.calls.get(stop) ?? []
+  const calls = tt.calls.get(stop) ?? new Uint32Array()
   return Array.from({ length: daysAhead + 2 }, (_, i) => serviceDate(i - 1))
     .flatMap((date) => {
       const running = activeServices(tt, date)
-      return calls
-        .filter((c) => running.has(c.trip.serviceId))
-        .map(({ trip, time, destination, dropOffOnly }) => ({
-          trip: trip.trip,
-          line: trip.line,
-          destination: destination ?? trip.destination,
-          direction: trip.direction,
-          dropOffOnly,
-          at: pacificWallTime(date.iso, time),
-          startsAt: pacificWallTime(date.iso, trip.start),
-        }))
+      const timeOf = clockOn(date.iso)
+      const runs: ScheduledRun[] = []
+      for (let i = 0; i < calls.length; i += CALL_SIZE) {
+        const { serviceId, start, ...trip } = tt.trips[calls[i]]
+        if (!running.has(serviceId)) continue
+        const packed = calls[i + 1]
+        runs.push({
+          ...trip,
+          destination: tt.destinations[packed >>> DESTINATION_SHIFT] || trip.destination,
+          dropOffOnly: Boolean(packed & DROP_OFF_ONLY),
+          at: timeOf(packed & MINUTES),
+          startsAt: timeOf(start),
+        })
+      }
+      return runs
     })
     .filter((t) => t.at > around - 6 * 60 * 60 * 1000)
     .sort((a, b) => a.at - b.at)
