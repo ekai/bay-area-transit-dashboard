@@ -53,8 +53,10 @@ widgets (see below).
 
 ## Setup
 
-You'll need [Node.js](https://nodejs.org/) 22 or newer. It runs on your own computer, for the people on
-your network: there are no accounts or passwords, so don't put it on the public internet.
+You'll need [Node.js](https://nodejs.org/) 22 or newer, on a Mac, Windows 10 or 11, or Linux. It runs on
+your own computer, for the people on your network: there are no accounts or passwords, so don't put it
+on the public internet. On Windows, type these commands in **Command Prompt**: PowerShell blocks `npm`
+as it comes.
 
 1. Download the project, then from its folder install the dependencies:
 
@@ -67,6 +69,8 @@ your network: there are no accounts or passwords, so don't put it on the public 
    ```bash
    cp .env.example .env
    ```
+
+   On Windows: `copy .env.example .env`
 
 3. API keys. All are optional, and free (Google's has a free allowance but asks for a billing account): a card that can't work without one says which and where to
    get it. Restart the dashboard after changing `.env`. Start with the first, which does the most:
@@ -135,6 +139,9 @@ npm run dev
 - Frontend: http://localhost:5173
 - API: http://localhost:3001
 
+The first time on Windows, it asks whether Node.js may communicate on your networks. Allow private
+networks so phones and tablets at home can open the dashboard at `http://<computer-name>:5173`.
+
 ## Remote access (Tailscale)
 
 The dashboard is unauthenticated and meant to stay off the public internet, but a private
@@ -193,9 +200,9 @@ LaunchAgent instead of starting `npm run dev` by hand:
 
 The agent runs `npm run dev` through an interactive login shell so it picks up `nvm`-managed
 `node`/`npm` the same way an interactive terminal would; it does **not** need `PATH` set manually.
-`RunAtLoad` starts it at login and `KeepAlive` restarts it if the process ever exits. If either
-the server or Vite dies, `concurrently -k` stops the other, so the whole stack restarts together
-rather than running half-up.
+`RunAtLoad` starts it at login and `KeepAlive` restarts it if the process ever exits. If the
+server crashes, `scripts/serve.mjs` starts it again within a few seconds. If Vite dies, `concurrently -k`
+stops the server too, so the whole stack restarts together rather than running half-up.
 
 If the project is on an external drive that briefly becomes unreadable, the dev stack can crash with `SIGBUS` and leave
 its esbuild helpers orphaned and spinning on the CPU. The server reaps those (esbuild processes from
@@ -205,6 +212,29 @@ Two things this can't do anything about: it doesn't survive the Mac actually goi
 (that suspends every process, not just this one — disable sleep in System Settings if you need the
 dashboard always reachable), and if the project lives on an external drive, the agent will fail to
 start and keep retrying every 15s until that drive is mounted after a reboot.
+
+## Running persistently (Windows)
+
+To start the dashboard whenever you sign in, and again if it crashes, run this in Command Prompt from
+the project folder. It doesn't need an administrator:
+
+```bat
+powershell -ExecutionPolicy Bypass -File windows\dashboard.ps1 install
+```
+
+It adds a shortcut to your Startup folder and starts the dashboard with no window. Use the same command
+with another word in place of `install`:
+
+- `status` says whether it's running, and where its log is
+- `stop` stops it until you next sign in, e.g. before running `npm run dev` by hand
+- `start` starts it again
+- `uninstall` stops it and removes the shortcut; your settings stay
+
+Run `install` again if you move the project folder. The log is
+`%LOCALAPPDATA%\bay-area-transit-dashboard\out.log`.
+
+It runs only while you're signed in (locking the screen is fine) and the PC is awake. To keep it always
+reachable, set the PC not to sleep under Settings › System › Power.
 
 ## iPhone: Home Screen app, notifications and widgets
 

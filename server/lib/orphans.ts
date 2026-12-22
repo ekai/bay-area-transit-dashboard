@@ -48,7 +48,8 @@ let timer: NodeJS.Timeout | undefined
 
 /** Sweeps now and every 10 minutes. */
 export function startOrphanSweeper(): void {
-  if (timer) return
+  /** Windows has no `ps`, and no launchd to leave them with. */
+  if (timer || process.platform === 'win32') return
   sweep()
   timer = setInterval(sweep, SWEEP_MS)
   timer.unref()

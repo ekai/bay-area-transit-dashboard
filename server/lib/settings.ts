@@ -1,8 +1,9 @@
-import { existsSync, promises as fs, readFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import path from 'path'
 import { parseBartTrip, type BartTrip } from './bart-network.js'
 import { parseFerryTrip, type FerryTrip } from './ferry-network.js'
 import { parseRoadWatch, type RoadWatch } from './bridges.js'
+import { saveFile } from './save-file.js'
 
 /**
  * Where this dashboard's household is: the home every card defaults to, and the drive the Traffic
@@ -171,13 +172,9 @@ let writing: Promise<void> = Promise.resolve()
 
 /** Saves the given parts and keeps the rest. */
 export function saveSettings(change: Partial<Settings>): Promise<void> {
-  const run = writing.then(async () => {
+  const run = writing.then(() => {
     const json = JSON.stringify({ ...getSettings(), ...change }, null, 2)
-    await fs.mkdir(path.dirname(DATA_FILE), { recursive: true })
-    /** Write-then-rename, so a crash mid-write can't leave a truncated file. */
-    const tmp = `${DATA_FILE}.tmp`
-    await fs.writeFile(tmp, `${json}\n`)
-    await fs.rename(tmp, DATA_FILE)
+    return saveFile(DATA_FILE, `${json}\n`)
   })
   writing = run.catch(() => {})
   return run
