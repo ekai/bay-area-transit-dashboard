@@ -1,3 +1,5 @@
+<img src="public/favicon.svg" width="96" height="96" alt="" />
+
 # Bay Area Transit Dashboard
 
 A single-page weather and travel dashboard for the San Francisco Bay Area. It asks where you are the
