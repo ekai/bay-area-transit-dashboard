@@ -24,8 +24,6 @@ first time you open it, and starts from what's nearby (see [Your location](#your
 - **BART** — Next trains from the station nearest home into San Francisco, or between any two stations
   one train connects (✏️ on the card); system advisories, and the boarding station's notices
   (escalator/elevator outages, parking and access changes from bart.gov)
-- **AC Transit** — Real-time departures at the stop nearest home, or up to four stops and lines you
-  pick (✏️ on the card); tap a time for the trip's full schedule; and service alerts
 - **Traffic** — Drive time from home to a destination you choose (editable per device), a map that opens
   a full-screen route view with alternatives (OSRM, with 511 incidents, Flock
   license-plate cameras and speed / red-light cameras along the way, each camera showing which way
@@ -33,12 +31,13 @@ first time you open it, and starts from what's nearby (see [Your location](#your
   incidents on the toll bridges you pick (✏️ on the card; the nearest to start with), and a live cam
   of the Bay Bridge or the Golden Gate Bridge (Parks Conservancy's Crissy Field camera). Near
   Alameda, also the Webster/Posey tubes: incidents, Caltrans news and cameras
-- **Buses & Light Rail** — SF Muni, VTA, Golden Gate Transit and Marin Transit on one card: pick
-  stops from any of them on each device, and only the lines you ride there if you like. Where two
-  share a stop, their departures are listed together. It starts at the stop nearest home, or the
-  nearest of Embarcadero station, San Rafael Transit Center and Diridon Station. Departures come
-  from the timetable, with live times where 511 has them ("sched" marks the rest). Tap one for the
-  next three of that line. Below them, the service alerts for your stops and lines
+- **Buses & Light Rail** — SF Muni, AC Transit, VTA, Golden Gate Transit and Marin Transit on one
+  card: pick stops from any of them on each device, and only the lines you ride there if you like.
+  Where two share a stop, their departures are listed together. It starts at the stop nearest home,
+  or the nearest of Embarcadero station, San Rafael Transit Center and Diridon Station. Departures
+  come from the timetable, with live times where 511 has them ("sched" marks the rest). Tap one for
+  the next three of that line, and on AC Transit for that bus's full schedule. Below them, the
+  service alerts for your stops and lines
 - **Caltrain** — Real-time departures (511) for stations you pick on each device, starting at the one
   nearest home within 6 miles, or San Francisco (4th & King). Tap a departure for the next three
   trains after it, from the timetable past the live feed
@@ -69,8 +68,8 @@ your network: there are no accounts or passwords, so don't put it on the public 
 
 3. API keys. All are optional, and free (Google's has a free allowance but asks for a billing account): a card that can't work without one says which and where to
    get it. Restart the dashboard after changing `.env`. Start with the first, which does the most:
-   - `API_511_TOKEN` — [511.org](https://511.org/open-data/token) for the ferry schedules, SF Muni, Caltrain, VTA, Golden Gate Transit and Marin Transit, AC Transit stops, traffic events, and transit service alerts. The default quota is 60 requests/hour, shared by everything that uses it.
-   - `ACTRANSIT_API_TOKEN` — [AC Transit](https://api.actransit.org/transit/Account/Register) for more reliable departures than 511's, and each bus's full schedule.
+   - `API_511_TOKEN` — [511.org](https://511.org/open-data/token) for the ferry schedules, SF Muni, AC Transit, Caltrain, VTA, Golden Gate Transit and Marin Transit, traffic events, and transit service alerts. The default quota is 60 requests/hour, shared by everything that uses it.
+   - `ACTRANSIT_API_TOKEN` — [AC Transit](https://api.actransit.org/transit/Account/Register) for each bus's full schedule, and for notifications about closed stops all along your lines.
    - `OPENWEATHERMAP_API_KEY` — [OpenWeather](https://openweathermap.org/api) for the weather. Without it, or when it can't answer (a new key takes a while to start working), the forecast comes from Open-Meteo, which is free for non-commercial use.
    - `GOOGLE_MAPS_API_KEY` — [Google Cloud](https://console.cloud.google.com/) for real-time driving times and the card's small map. Enable Distance Matrix API and Maps Static API. The full-screen route view (OSRM) and destination lookups (OpenStreetMap's Nominatim) don't use Google, since its terms forbid showing its results on a non-Google map. This key is used **only** server-side and is never sent to the browser, so restrict it by IP rather than by referrer. Uses OSRM when unset. Google's terms don't allow caching Distance Matrix results, so the dashboard asks for live drive times only while it's on screen: every 15 minutes by day and hourly overnight. The iPhone widget shows OSRM times. Lookups are capped at 190 elements a day and 4,500 a month (Google's free allowance for traffic-aware requests is 5,000), counted in `data/google-usage.json` and shown on `/api/health`. Past a cap the card uses OSRM, without traffic, until the day or month rolls over.
    - `GOOGLE_MAPS_BROWSER_KEY` — optional, enables the _interactive_ traffic map (live traffic layer and route line). The Maps JavaScript API runs in the browser and cannot be proxied, so this key is necessarily visible to clients: create a **separate** key, restrict it by HTTP referrer, and enable only Maps JavaScript API and Directions API (Legacy). When unset, the traffic card falls back to a static map image proxied through the server with no key exposure.
@@ -79,7 +78,6 @@ your network: there are no accounts or passwords, so don't put it on the public 
 
 4. Optional access settings:
    - `ALLOWED_ORIGINS` — browser origins permitted to call the API. Unset allows localhost, private LAN addresses, and `*.local` names on any port, which covers viewing the dashboard from a phone or tablet on your network. Set a comma-separated list to restrict it further. Other origins get no CORS headers, so an unrelated site your browser visits cannot read the API.
-   - `DEBUG_ROUTES_TOKEN` — enables `GET /api/actransit/511-debug`, which helps identify the right 511 operator id. Each call spends 511 quota on several upstream requests, so the route returns 404 until this is set. Pass the value as `?token=...` or an `X-Debug-Token` header.
 
 ## Your location
 
@@ -114,13 +112,14 @@ without a restart:
 `weatherPlace` is a ZIP or a "Town, CA". `commute` can be `null`; its `view` is optional and frames
 the small static map, which otherwise fits both ends.
 
-`bart`, `buses`, `roads` and `ferry` are what the ✏️ on those cards saves. Leave one out and it follows home:
-the nearest BART station, AC Transit stop (within a mile), toll bridge and ferry terminal. A `bart` trip with `to`
-set to `null` shows every train; a bus stop without a `line` shows every line, and an optional
-`label` replaces its heading.
+`bart`, `buses`, `roads` and `ferry` are what the ✏️ on those cards saves. (`buses` is the AC
+Transit stops that phone widgets and notifications follow, under ✏️ on Buses & Light Rail.) Leave
+one out and it follows home: the nearest BART station, AC Transit stop (within a mile), toll bridge
+and ferry terminal. A `bart` trip with `to` set to `null` shows every train; a bus stop without a
+`line` shows every line, and an optional `label` replaces its name in notifications.
 
-Cards with nothing near home start out hidden: BART, Ferry and Caltrain past 15 miles, AC
-Transit outside its part of the East Bay, and Buses & Light Rail where none of its four operators run. Turn any of them on under ⚙️ **Customize cards**.
+Cards with nothing near home start out hidden: BART, Ferry and Caltrain past 15 miles, and Buses &
+Light Rail where none of its five operators run. Turn any of them on under ⚙️ **Customize cards**.
 
 Push alerts and the iPhone widgets follow all of these, and leave out BART, ferries and bridges more
 than 15 miles from home unless you've chosen one. A device's own choices (weather place, drive destination, bus, light rail and Caltrain stops) win over these.

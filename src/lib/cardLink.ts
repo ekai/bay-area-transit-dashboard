@@ -9,7 +9,10 @@ const PREFIX = '#card-'
 export const cardElementId = (id: string) => `card-${id}`
 
 function cardFromHash(hash: string): string | null {
-  return hash.startsWith(PREFIX) ? decodeURIComponent(hash.slice(PREFIX.length)) || null : null
+  if (!hash.startsWith(PREFIX)) return null
+  const id = decodeURIComponent(hash.slice(PREFIX.length))
+  /** Notifications from before AC Transit joined Buses & Light Rail. */
+  return (id === 'actransit' ? 'transit' : id) || null
 }
 
 /** Cards above can still be loading and changing height; keep the target in place this long. */

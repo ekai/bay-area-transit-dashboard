@@ -22,7 +22,7 @@ const MAX_PANELS = 4
 
 const samePanel = (a: BusPanel, b: BusPanel) => a.stop === b.stop && a.line === b.line
 
-/** The stops and lines the AC Transit card shows, one section each. */
+/** The AC Transit stops and lines that the phone widget and notifications follow. */
 export default function BusPicker({
   panels: before,
   onSaved,

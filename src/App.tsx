@@ -9,7 +9,6 @@ import InternetStatus from './components/InternetStatus'
 import SkyTidesCard from './components/SkyTidesCard'
 import FerryCard from './components/FerryCard'
 import BARTCard from './components/BARTCard'
-import ActransitCard from './components/ActransitCard'
 import TrafficCard from './components/TrafficCard'
 import SortableCardGrid from './components/SortableCardGrid'
 import NotificationToggle from './components/NotificationToggle'
@@ -56,16 +55,7 @@ function loadStoredDestination(): TrafficDestination | null {
 }
 
 /** Default card order; a dragged order is saved per device. */
-const CARD_IDS = [
-  'weather',
-  'tides',
-  'ferry',
-  'bart',
-  'actransit',
-  'traffic',
-  'transit',
-  'caltrain',
-] as const
+const CARD_IDS = ['weather', 'tides', 'ferry', 'bart', 'transit', 'traffic', 'caltrain'] as const
 type CardId = (typeof CARD_IDS)[number]
 const CARD_ORDER_STORAGE_KEY = 'cardOrder'
 
@@ -91,7 +81,7 @@ function loadCardOrder(): CardId[] {
 const isDefaultOrder = (order: readonly string[]) => order.every((id, i) => id === CARD_IDS[i])
 
 /** 511's ids for the operators on the Buses & Light Rail card. */
-const LOCAL_TRANSIT = 'SF,SC,GG,MA'
+const LOCAL_TRANSIT = 'SF,AC,SC,GG,MA'
 
 /** Names for the "Customize cards" panel. */
 const CARD_LABELS: Record<CardId, { label: string; icon: string; about?: string }> = {
@@ -99,7 +89,6 @@ const CARD_LABELS: Record<CardId, { label: string; icon: string; about?: string 
   tides: { label: 'Sun, Moon & Tides', icon: '🌙' },
   ferry: { label: 'Ferry', icon: '⛴️' },
   bart: { label: 'BART', icon: '🚇' },
-  actransit: { label: 'AC Transit', icon: '🚌' },
   traffic: { label: 'Traffic', icon: '🚗' },
   transit: { label: 'Buses & Light Rail', icon: '🚏', about: agencyList(LOCAL_TRANSIT) },
   caltrain: { label: 'Caltrain', icon: '🚆' },
@@ -367,38 +356,6 @@ export interface BARTData {
   error?: string
 }
 
-export interface ActransitJourneyDetail {
-  monitoredStopName: string
-  monitoredExpectedAt: string | null
-  lastPassedStopName?: string
-  onward: { stopName: string; expectedAt: string | null }[]
-}
-
-export interface ActransitData {
-  route: string
-  /** Absent when the section covers every line at the stop. */
-  line?: string
-  stopName: string
-  stopCode: string
-  departures: {
-    minutes: number
-    departureTime: string
-    destination: string
-    line?: string
-    journeyDetail?: ActransitJourneyDetail
-    /** Present when the run can be looked up via `/api/actransit/trip`. */
-    trip?: { route: string; tripId?: number; tripNumber?: string }
-  }[]
-  /** `url` is the alert's own page on actransit.org (server-checked to be that host). */
-  alerts?: { header: string; description?: string; url?: string }[]
-  /** Departures work, but alerts need this key. */
-  alertsNeedKey?: KeyName
-  source?: string
-  error?: string
-  /** With `error`: a key that would likely help. */
-  needsKey?: KeyName
-}
-
 /** `GET /api/actransit/trip` — one bus run's full stop list. */
 export interface TripSchedule {
   route: string
@@ -408,13 +365,6 @@ export interface TripSchedule {
   hasLive: boolean
   canceled: boolean
   error?: string
-}
-
-/** `GET /api/actransit` — one section per stop and line. */
-export interface ActransitCombinedData {
-  panels: ActransitData[]
-  error?: string
-  needsKey?: KeyName
 }
 
 export interface TrafficData {
@@ -523,7 +473,6 @@ const FALLBACK = {
   moon: { phase: null, illumination: null, emoji: '🌙', error: UNREACHABLE } satisfies MoonData,
   ferry: { error: UNREACHABLE } satisfies FerryData,
   bart: { nextTrains: [], advisories: [], error: UNREACHABLE } satisfies BARTData,
-  actransit: { panels: [], error: UNREACHABLE } satisfies ActransitCombinedData,
   traffic: {
     drivingTime: null,
     reverseDrivingTime: null,
@@ -555,7 +504,6 @@ function App() {
   const [moon, setMoon] = useState<MoonData | null>(null)
   const [ferry, setFerry] = useState<FerryData | null>(null)
   const [bart, setBART] = useState<BARTData | null>(null)
-  const [actransit, setActransit] = useState<ActransitCombinedData | null>(null)
   const [traffic, setTraffic] = useState<TrafficData | null>(null)
   const [uptime, setUptime] = useState<UptimeData | null>(null)
   const [cardOrder, setCardOrder] = useState<CardId[]>(loadCardOrder)
@@ -568,7 +516,7 @@ function App() {
   const [lastUpdated, setLastUpdated] = useState<string | null>(null)
 
   /** After a card's stations, stops or bridges are changed: reload it, and the saved choices. */
-  const handleChosen = (card: 'bart' | 'actransit' | 'traffic' | 'ferry') => {
+  const handleChosen = (card: 'bart' | 'transit' | 'traffic' | 'ferry') => {
     const markUpdated = () => setLastUpdated(new Date().toISOString())
     void refresh<HouseholdSettings | null>('settings', setSettings, null, () => {})
     if (card === 'bart') {
@@ -577,10 +525,7 @@ function App() {
     } else if (card === 'ferry') {
       setFerry(null)
       void refresh('ferry', setFerry, FALLBACK.ferry, markUpdated)
-    } else if (card === 'actransit') {
-      setActransit(null)
-      void refresh('actransit', setActransit, FALLBACK.actransit, markUpdated)
-    } else {
+    } else if (card === 'traffic') {
       /** Incidents only: the drive times on screen still hold, and looking them up costs money. */
       const query = destination ? `?dest=${destination.lat},${destination.lng}` : ''
       void refresh(`traffic${query}`, keepDriveTimes(setTraffic), FALLBACK.traffic, markUpdated)
@@ -653,8 +598,7 @@ function App() {
   }
 
   /**
-   * Hidden cards don't load (a hidden AC Transit card would otherwise still spend 511 quota every
-   * minute). Keyed on that set, so turning a card back on reloads right away. Weather and traffic
+   * Hidden cards don't load. Keyed on that set, so turning a card back on reloads right away. Weather and traffic
    * have their own effects below.
    */
   const hiddenKey = hiddenCards
@@ -675,7 +619,6 @@ function App() {
     }
     const loadTransit = () => {
       if (shown('bart')) refresh('bart', setBART, FALLBACK.bart, markUpdated)
-      if (shown('actransit')) refresh('actransit', setActransit, FALLBACK.actransit, markUpdated)
     }
     loadSlow()
     loadTransit()
@@ -886,13 +829,6 @@ function App() {
             tides: <SkyTidesCard tides={tides} moon={moon} sun={sun} />,
             ferry: <FerryCard data={ferry} onChosen={() => handleChosen('ferry')} />,
             bart: <BARTCard data={bart} onChosen={() => handleChosen('bart')} />,
-            actransit: (
-              <ActransitCard
-                data={actransit}
-                chosen={settings?.buses}
-                onChosen={() => handleChosen('actransit')}
-              />
-            ),
             traffic: (
               <TrafficCard
                 data={traffic}
@@ -908,6 +844,9 @@ function App() {
                 icon={CARD_LABELS.transit.icon}
                 storageKey={STOPS_STORAGE_KEY.transit}
                 example="Mission & 16th, or San Rafael"
+                household={
+                  settings && { buses: settings.buses, onChosen: () => handleChosen('transit') }
+                }
               />
             ),
             caltrain: (

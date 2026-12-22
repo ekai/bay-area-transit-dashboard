@@ -51,6 +51,7 @@ interface FeedAlert {
 /** The operators' own sites, for links. */
 const HOSTS: Partial<Record<Agency, string[]>> = {
   SF: ['sfmta.com'],
+  AC: ['actransit.org'],
   SC: ['vta.org'],
   GG: ['goldengate.org'],
   MA: ['marintransit.org', 'marintransit.gov'],
@@ -66,12 +67,16 @@ const lastGood = new Map<Agency, FeedAlert[]>()
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-/** Marin Transit repeats itself in Spanish after a line with just "-". */
+/**
+ * Marin Transit and AC Transit repeat themselves in other languages after a line of dashes, and AC
+ * Transit ends by pointing to its website, which the alert links to.
+ */
 const tidyDescription = (s: string) =>
   s
     .replace(/\r/g, '')
     .split(/\n\s*-+\s*\n/)[0]
     .replace(/\s*\n\s*/g, '\n')
+    .replace(/\s*Please see the AC Transit website[^\n]*$/i, '')
     .trim()
 
 /** "Save Money with Clipper!" is sent as an alert too. */
@@ -113,8 +118,11 @@ function readAlert(agency: Agency, { alert }: AlertEntity): FeedAlert[] {
   const lines = new Set<string>()
   for (const { routeId, stopId, trip } of alert.informedEntity ?? []) {
     const line = routeId || trip?.routeId
-    if (line && stopId) pairs.set(stopId, (pairs.get(stopId) ?? new Set()).add(line))
-    else if (stopId) stops.add(stopId)
+    if (line && stopId) {
+      pairs.set(stopId, (pairs.get(stopId) ?? new Set()).add(line))
+      /** AC Transit lists the stops a detour misses, but it matters all along the line. */
+      if (/\bdetours?\b/i.test(header)) lines.add(line)
+    } else if (stopId) stops.add(stopId)
     else if (line) lines.add(line)
   }
   return [

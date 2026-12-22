@@ -73,8 +73,7 @@ export interface CachedBody {
 
 /**
  * GET with the raw body held for `ttlMs`, keyed by URL. For upstreams that several callers hit
- * with the identical request — e.g. both AC Transit panels share one stop, so without this every
- * refresh fetched the same 511 and actransit.org responses twice. Concurrent callers share one
+ * with the identical request, e.g. each AC Transit line's alerts. Concurrent callers share one
  * request; non-2xx responses are not cached.
  */
 export function createUrlCache(ttlMs: number): (url: string) => Promise<CachedBody> {

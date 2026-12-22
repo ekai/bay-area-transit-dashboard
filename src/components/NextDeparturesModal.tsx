@@ -9,6 +9,7 @@ import {
   departureWait,
 } from '../lib/transit'
 import ScheduleModal from './ScheduleModal'
+import TripScheduleModal from './TripScheduleModal'
 
 /** The row the card's tap came from. */
 export interface DepartureRef {
@@ -55,6 +56,7 @@ export default function NextDeparturesModal({ departure, onClose }: Props) {
   const [error, setError] = useState<string | null>(null)
   const now = useNow()
   const isTrain = agency === 'CT'
+  const [showingRun, setShowingRun] = useState(false)
 
   useEffect(() => {
     /** Ignore a response that lands after the modal closed. */
@@ -108,6 +110,16 @@ export default function NextDeparturesModal({ departure, onClose }: Props) {
     </span>
   )
 
+  if (showingRun && trip) {
+    return (
+      <TripScheduleModal
+        trip={{ route: line, tripNumber: trip }}
+        boardingStopId={Number(stopId.slice(stopId.indexOf(':') + 1))}
+        onClose={onClose}
+      />
+    )
+  }
+
   return (
     <ScheduleModal
       title={`${badgeText(line)} → ${shortStation(departure.destination)}`}
@@ -118,6 +130,16 @@ export default function NextDeparturesModal({ departure, onClose }: Props) {
       onClose={onClose}
     >
       {row(departure, true)}
+      {/** AC Transit's own timetable has it. */}
+      {agency === 'AC' && trip && (
+        <button
+          type="button"
+          onClick={() => setShowingRun(true)}
+          className="mt-2 rounded text-xs text-sky-400 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+        >
+          This bus’s full schedule →
+        </button>
+      )}
       <p className="mt-4 mb-1.5 text-[11px] uppercase tracking-wide text-slate-500">
         {isTrain ? 'Next trains' : `Next ${line} departures`}
       </p>

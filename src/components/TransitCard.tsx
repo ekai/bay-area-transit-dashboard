@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import type { HouseholdSettings } from '../App'
+import { acTransitStopsAdded, acTransitStopsToAdd } from '../lib/moveAcTransit'
 import { useNow } from '../lib/time'
 import {
   AGENCY_NAMES,
@@ -13,6 +15,7 @@ import {
   type Agency,
 } from '../lib/transit'
 import { reloadOnReturn } from '../lib/visibility'
+import BusPicker from './BusPicker'
 import Card from './Card'
 import IconButton from './IconButton'
 import LineChoices from './LineChoices'
@@ -112,18 +115,58 @@ function tooMany(ids: string[]): string | null {
 const operators = (ids: string[]) =>
   [...new Set(ids.map((id) => AGENCY_NAMES[agencyOf(id)]))].join(' · ')
 
+/** The household's AC Transit stops, which its phone widgets and notifications follow. */
+interface Household {
+  /** Absent while they follow home. */
+  buses: HouseholdSettings['buses']
+  onChosen: () => void
+}
+
+/** Kept apart from the card's stops, which are only this device's. */
+function HouseholdBuses({ buses, onChosen }: Household) {
+  const [picking, setPicking] = useState(false)
+  const at = [...new Set(buses?.map((b) => b.stopName))].map((name) => {
+    const lines = buses?.filter((b) => b.stopName === name).map((b) => b.line ?? 'all lines')
+    return `${lines?.join(', ')} at ${name}`
+  })
+  return (
+    <div className="mt-3 border-t border-slate-700 pt-2">
+      <div className="flex items-start gap-2 text-xs text-slate-500">
+        <p className="min-w-0 flex-1">
+          <span className="text-slate-400">AC Transit on phone widgets and in notifications:</span>{' '}
+          {buses ? at.join('; ') || 'none' : 'the stop nearest home'}
+        </p>
+        {!picking && (
+          <button
+            type="button"
+            onClick={() => setPicking(true)}
+            className="shrink-0 rounded px-1.5 text-sky-400 hover:bg-slate-700/60"
+          >
+            Change
+          </button>
+        )}
+      </div>
+      {picking && (
+        <BusPicker panels={buses ?? []} onSaved={onChosen} onClose={() => setPicking(false)} />
+      )}
+    </div>
+  )
+}
+
 function StopPicker({
   agencies,
   example,
   stops,
   onChange,
   onDone,
+  household,
 }: {
   agencies: string
   example: string
   stops: StopChoice[]
   onChange: (next: StopChoice[]) => void
   onDone: () => void
+  household?: Household | null
 }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<StopChoice[]>([])
@@ -255,6 +298,7 @@ function StopPicker({
           Done
         </button>
       </div>
+      {household && <HouseholdBuses {...household} />}
     </div>
   )
 }
@@ -267,9 +311,18 @@ interface Props {
   storageKey: string
   /** A stop to suggest searching for. */
   example: string
+  /** For the card with AC Transit on it, once the settings have loaded. */
+  household?: Household | null
 }
 
-export default function TransitCard({ agencies, title, icon, storageKey, example }: Props) {
+export default function TransitCard({
+  agencies,
+  title,
+  icon,
+  storageKey,
+  example,
+  household,
+}: Props) {
   const now = useNow()
   const [picked, setPicked] = useState(() => loadStops(storageKey))
   const [nearest, setNearest] = useState<StopChoice[] | null>(null)
@@ -343,6 +396,27 @@ export default function TransitCard({ agencies, title, icon, storageKey, example
     }
   }
 
+  /** Once, on a device that had the AC Transit card. */
+  useEffect(() => {
+    if (!agencies.split(',').includes('AC')) return
+    let current = true
+    void acTransitStopsToAdd().then((add) => {
+      if (!current || !add) return
+      const mine = loadStops(storageKey) ?? []
+      const used = mine.flatMap((s) => s.ids)
+      const extra = add.stops.filter((s) => !s.ids.some((id) => used.includes(id)))
+      const next = add.first ? [...extra, ...mine] : [...mine, ...extra]
+      if (extra.length > 0 && !tooMany(next.flatMap((s) => s.ids))) {
+        setPicked(next)
+        localStorage.setItem(storageKey, JSON.stringify(next))
+      }
+      acTransitStopsAdded()
+    })
+    return () => {
+      current = false
+    }
+  }, [agencies, storageKey])
+
   const byId = new Map((data?.stops ?? []).map((s) => [s.id, s]))
   const errors = [...new Set((data?.stops ?? []).flatMap((s) => (s.error ? [s.error] : [])))]
 
@@ -364,6 +438,7 @@ export default function TransitCard({ agencies, title, icon, storageKey, example
           stops={stops}
           onChange={saveStops}
           onDone={() => setPicking(false)}
+          household={household}
         />
       )}
 

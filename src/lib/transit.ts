@@ -1,6 +1,7 @@
 /** The operators on the transit cards, by 511 id. */
 export const AGENCY_NAMES = {
   SF: 'SF Muni',
+  AC: 'AC Transit',
   CT: 'Caltrain',
   SC: 'VTA',
   GG: 'Golden Gate Transit',
@@ -71,6 +72,13 @@ export function badgeColor(agency: Agency, line: string): string {
       'Orange Line': '#B85A00',
     }
     return rail[line] ?? (/^Rapid/.test(line) ? '#B4122A' : '#29588C')
+  }
+  if (agency === 'AC') {
+    /** Near its own: Tempo, the frequent lines, Transbay and All Nighter, school, and the rest. */
+    if (line === '1T') return '#782B84'
+    if (/^(6|9|18|40|51A|51B|52|57)$/.test(line)) return '#A30D11'
+    if (/^([A-Z]+\d?|8\d\d)$/.test(line)) return '#8F6A1A'
+    return /^6\d\d$/.test(line) ? '#515553' : '#2B589C'
   }
   /** Its own maps' colors: blue for the all-day routes, red for the commute ones. */
   if (agency === 'GG') return /^(101|120|580X?)$/.test(line) ? '#2B5FC7' : '#B93232'

@@ -2,7 +2,7 @@ import { apiKey } from '../lib/keys.js'
 import { relevant } from '../lib/relevance.js'
 import { bartStationName, getBartAdvisories, getBartStationNotices } from '../routes/bart.js'
 import { currentRoadWatch, getWatchedIncidents } from '../routes/traffic.js'
-import { fetchActransitAlerts } from './actransit/payload.js'
+import { fetchActransitAlerts } from './actransit/line-alerts.js'
 import { getSpareTheAirAlerts } from './air-quality.js'
 import { busProfiles } from './actransit/profiles.js'
 import { fetchCaltransTunnelAdvisories } from './caltrans-tunnel-news.js'
@@ -52,7 +52,7 @@ const CARD_FOR_SOURCE: Record<string, string> = {
   bart: 'bart',
   'bart-station': 'bart',
   ferry: 'ferry',
-  actransit: 'actransit',
+  actransit: 'transit',
   'bay-bridge': 'traffic',
   tubes: 'traffic',
   caltrans: 'traffic',

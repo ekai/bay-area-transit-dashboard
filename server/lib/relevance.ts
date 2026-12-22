@@ -115,6 +115,10 @@ const MARIN_MI = 3
 /** Where each operator on the Buses & Light Rail card runs. */
 const LOCAL_TRANSIT: Record<string, { places: LatLng[]; miles: number }[]> = {
   SF: [{ places: [MUNI], miles: NEARBY_MI }],
+  AC: [
+    { places: AC_TRANSIT, miles: AC_TRANSIT_MI },
+    { places: [TRANSBAY], miles: TRANSBAY_MI },
+  ],
   SC: [{ places: VTA, miles: VTA_MI }],
   GG: [
     { places: GOLDEN_GATE_TOWNS, miles: GOLDEN_GATE_TOWN_MI },
@@ -143,9 +147,9 @@ export function farCards(): string[] {
   const near: Record<string, boolean> = {
     ferry,
     bart,
-    actransit:
-      buses !== undefined || within(AC_TRANSIT, AC_TRANSIT_MI) || within([TRANSBAY], TRANSBAY_MI),
-    transit: Object.keys(LOCAL_TRANSIT).some((operator) => runsNear(operator, home)),
+    transit:
+      buses !== undefined ||
+      Object.keys(LOCAL_TRANSIT).some((operator) => runsNear(operator, home)),
     caltrain: within(CALTRAIN, NEARBY_MI),
   }
   return Object.keys(near).filter((id) => !near[id])

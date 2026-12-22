@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ActransitData, TripSchedule } from '../App'
+import type { TripSchedule } from '../App'
 import ScheduleModal from './ScheduleModal'
 
 /** Wide enough that "10:17 PM" never wraps onto two lines. */
 const TIME_COL = 'w-[4.75rem] whitespace-nowrap text-right'
 
-export type TripRef = NonNullable<ActransitData['departures'][number]['trip']>
+export interface TripRef {
+  route: string
+  /** The GTFS trip id. */
+  tripNumber: string
+}
 
 interface Props {
   trip: TripRef
@@ -23,9 +27,7 @@ export default function TripScheduleModal({ trip, boardingStopId, onClose }: Pro
   useEffect(() => {
     /** Ignore a response that lands after the modal closed or switched to another run. */
     let current = true
-    const params = new URLSearchParams({ route: trip.route })
-    if (trip.tripId !== undefined) params.set('tripId', String(trip.tripId))
-    else if (trip.tripNumber) params.set('tripNumber', trip.tripNumber)
+    const params = new URLSearchParams({ route: trip.route, tripNumber: trip.tripNumber })
     fetch(`/api/actransit/trip?${params}`)
       .then(async (r) => {
         const body = (await r.json()) as TripSchedule
@@ -39,7 +41,7 @@ export default function TripScheduleModal({ trip, boardingStopId, onClose }: Pro
     return () => {
       current = false
     }
-  }, [trip.route, trip.tripId, trip.tripNumber])
+  }, [trip.route, trip.tripNumber])
 
   useEffect(() => {
     boardingRef.current?.scrollIntoView({ block: 'center' })

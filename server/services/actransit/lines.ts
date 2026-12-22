@@ -15,14 +15,6 @@ export function lineMatches(line: string, want: string): boolean {
   return line.toUpperCase().replace(/\s/g, '').includes(W)
 }
 
-/** Whether a panel shows this line; one with no line list shows them all. */
-export const lineWanted = (line: string, wants: string[]) =>
-  wants.length === 0 || lineMatchesAny(line, wants)
-
 export function lineMatchesAny(line: string, wants: string[]): boolean {
   return wants.some((w) => lineMatches(line, w))
-}
-
-export function lineNormForMerge(s: string | undefined): string {
-  return (s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 }

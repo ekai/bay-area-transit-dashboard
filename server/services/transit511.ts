@@ -47,7 +47,7 @@ export type Agency = keyof typeof AGENCIES
  * too far apart, and it says which only let people off. One request covers all of an operator's
  * stops, where StopMonitoring takes one each.
  */
-export const fromTimetable = (agency: Agency) => ['SF', 'GG', 'MA', 'SC'].includes(agency)
+export const fromTimetable = (agency: Agency) => ['SF', 'AC', 'GG', 'MA', 'SC'].includes(agency)
 export const isAgency = (v: unknown): v is Agency =>
   typeof v === 'string' && Object.keys(AGENCIES).includes(v)
 
@@ -67,6 +67,8 @@ export interface StopChoice {
    */
   name: string
   ids: StopRef[]
+  /** The lines to show there, "AC:51A:0"; all of them when absent. */
+  lines?: string[]
 }
 
 export interface Departure {
@@ -349,7 +351,14 @@ export function fitStops(refs: StopRef[]): StopRef[] {
 
 /** How close a stop has to be for a card to start there; trains and commuter buses are worth
  * going farther for. */
-const START_WITHIN_MI: Partial<Record<Agency, number>> = { SF: 1, CT: 6, GG: 4, MA: 4, SC: 2 }
+const START_WITHIN_MI: Partial<Record<Agency, number>> = {
+  SF: 1,
+  AC: 1,
+  CT: 6,
+  GG: 4,
+  MA: 4,
+  SC: 2,
+}
 
 /** Where a card starts when home isn't near a stop: somewhere everyone passes through. */
 const HUBS: (StopChoice & { point: LatLng })[] = [
@@ -378,17 +387,8 @@ const HUBS: (StopChoice & { point: LatLng })[] = [
   },
 ]
 
-/**
- * Where a card starts until its stops are picked: the stop nearest home, in every direction and
- * whoever's buses call there, or the nearest hub when there isn't one close enough (or no home yet).
- */
-export async function startingStops(agencies: Agency[]): Promise<StopChoice[]> {
-  const home = settingsSaved() ? getSettings().home : HUBS[0].point
-  const hubs = HUBS.filter((h) => agencies.some((a) => h.ids[0].startsWith(`${a}:`)))
-    .sort((a, b) => milesBetween(home, a.point) - milesBetween(home, b.point))
-    .slice(0, 1)
-    .map(({ name, ids }) => ({ name, ids }))
-  if (!settingsSaved()) return hubs
+/** The stop nearest home, in every direction and whoever's buses call there. */
+async function nearestPlace(agencies: Agency[], home: LatLng): Promise<StopChoice | null> {
   /** Operators that are nowhere near aren't worth a download. */
   const { lists } = await stopLists(agencies.filter((a) => a === 'CT' || runsNear(a, home)))
   const nearest = lists
@@ -398,20 +398,64 @@ export async function startingStops(agencies: Agency[]): Promise<StopChoice[]> {
     })
     .sort((a, b) => a.miles - b.miles)
     .at(0)
-  if (!nearest) return hubs
+  if (!nearest) return null
   /** Here Caltrain's two platforms do go together. */
   const merged = lists.map(({ agency, rows }) => ({
     agency,
     rows: rows.map((r) => ({ ...r, name: stationName(r.name) })),
   }))
   const place = gatherPlaces(merged).find((p) => p.stops.some((s) => s.ref === nearest.ref))
-  if (!place) return hubs
+  if (!place) return null
   const away = (s: StopRow) => (s.point ? milesBetween(nearest.point, s.point) : Infinity)
   const near = place.stops
     .filter((s) => away(s) <= SAME_PLACE_MI)
     .sort((a, b) => away(a) - away(b))
     .map((s) => s.ref)
-  return [{ name: place.names[0], ids: fitStops(near).sort() }]
+  return { name: place.names[0], ids: fitStops(near).sort() }
+}
+
+/**
+ * The household's AC Transit stops, which the phone widget and notifications follow, as a card
+ * takes them; the nearest to home when none have been chosen.
+ */
+export async function householdStops(): Promise<StopChoice[]> {
+  const { buses, home } = getSettings()
+  if (!buses) {
+    const stop = await nearestStop('AC', home, START_WITHIN_MI.AC ?? 1)
+    return stop ? [{ name: stop.name, ids: [`AC:${stop.id}`] }] : []
+  }
+  return Promise.all(
+    [...new Set(buses.map((b) => b.stop))].map(async (stop): Promise<StopChoice> => {
+      const here = buses.filter((b) => b.stop === stop)
+      const choice: StopChoice = { name: here[0].stopName, ids: [`AC:${stop}`] }
+      if (here.some((b) => !b.line)) return choice
+      const known = await getTimetableLines('AC', stop, downloadTimetable('AC')).catch(() => [])
+      const lines = here.flatMap(({ line }) => {
+        const ways = known.filter((l) => l.line === line).map((l) => l.direction)
+        return (ways.length > 0 ? ways : ['0', '1']).map((way) => `AC:${line}:${way}`)
+      })
+      return { ...choice, lines }
+    })
+  )
+}
+
+/**
+ * Where a card starts until its stops are picked: the household's AC Transit stops if it has
+ * chosen any, and the stop nearest home; or the nearest hub when there's neither (or no home yet).
+ */
+export async function startingStops(agencies: Agency[]): Promise<StopChoice[]> {
+  const home = settingsSaved() ? getSettings().home : HUBS[0].point
+  const hubs = HUBS.filter((h) => agencies.some((a) => h.ids[0].startsWith(`${a}:`)))
+    .sort((a, b) => milesBetween(home, a.point) - milesBetween(home, b.point))
+    .slice(0, 1)
+    .map(({ name, ids }) => ({ name, ids }))
+  if (!settingsSaved()) return hubs
+  const chosen =
+    agencies.includes('AC') && getSettings().buses?.length ? await householdStops() : []
+  const others = chosen.length > 0 ? agencies.filter((a) => a !== 'AC') : agencies
+  const nearest = await nearestPlace(others, home)
+  const stops = [...chosen, ...(nearest ? [nearest] : [])]
+  return stops.length > 0 ? stops : hubs
 }
 
 // ---------------------------------------------------------------- departures
@@ -448,11 +492,29 @@ function isLive(journey: Record<string, unknown>): boolean {
   )
 }
 
+/** 511 once answered for a Caltrain station with an AC Transit stop's buses. */
+export function isForStop(visit: Record<string, unknown>, agency: Agency, id: string): boolean {
+  const journey = visit.MonitoredVehicleJourney as Record<string, unknown> | undefined
+  const stop = firstString(visit.MonitoringRef)
+  const operator = firstString(journey?.OperatorRef)
+  return (!stop || stop === id) && (!operator || operator === agency)
+}
+
+async function stopVisits(agency: Agency, id: string) {
+  const path = `StopMonitoring?agency=${agency}&stopCode=${encodeURIComponent(id)}`
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const visits = extractMonitoredVisits(await get511(path))
+    if (visits.every((v) => isForStop(v, agency, id))) return visits
+    console.log(`[transit] 511 answered ${agency}:${id} with another stop's departures`)
+  }
+  throw new Error('511 answered for another stop')
+}
+
 async function loadDepartures(agency: Agency, id: string): Promise<Departure[]> {
-  const data = await get511(`StopMonitoring?agency=${agency}&stopCode=${encodeURIComponent(id)}`)
+  const visits = await stopVisits(agency, id)
   const now = Date.now()
   const departures: Departure[] = []
-  for (const visit of extractMonitoredVisits(data)) {
+  for (const visit of visits) {
     const journey = (visit.MonitoredVehicleJourney ?? visit.monitoredVehicleJourney) as
       Record<string, unknown> | undefined
     if (!journey) continue
@@ -636,7 +698,7 @@ const SAME_RUN_MS = 6 * 60 * 60 * 1000
 const TOO_EARLY_MS = 5 * 60 * 1000
 
 /** Far enough to reach Monday from a Friday night, at a stop with only weekday buses. */
-const DAYS_AHEAD: Partial<Record<Agency, number>> = { SF: 3, GG: 3, MA: 3, SC: 3 }
+const DAYS_AHEAD: Partial<Record<Agency, number>> = { SF: 3, AC: 3, GG: 3, MA: 3, SC: 3 }
 
 export const downloadTimetable = (agency: Agency) => async () =>
   Buffer.from(await (await fetch511(`datafeeds?operator_id=${agency}`)).arrayBuffer())
@@ -721,11 +783,11 @@ async function timetableAhead(agency: Agency, stop: string, around: number): Pro
     return next !== null && t.at - t.startsAt <= next
   }
   /**
-   * Should have started, and there's no sign of it. SF Muni's 511 feed has nearly every run, and most
-   * of those missing never turn up; the others' haven't been checked.
+   * Should have started, and there's no sign of it. SF Muni's and AC Transit's feeds have about nine
+   * runs in ten, and most of those missing never turn up; the others' haven't been checked.
    */
   const isNotOut = (t: { trip: string; at: number; startsAt: number }) =>
-    agency === 'SF' &&
+    (agency === 'SF' || agency === 'AC') &&
     upcoming.firsts.size > 0 &&
     today(t) &&
     t.startsAt <= now &&

@@ -4,10 +4,10 @@ import { apiKey, noneWithoutKey } from '../lib/keys.js'
 import { relevant } from '../lib/relevance.js'
 import { getSettings } from '../lib/settings.js'
 import { getCommuteDrivingTimes } from './traffic.js'
-import { buildActransitPayloadSafe } from '../services/actransit/payload.js'
 import { busProfiles } from '../services/actransit/profiles.js'
 import { collectAlerts } from '../services/alert-watcher.js'
 import { getFerryBoard } from '../services/ferry-schedule.js'
+import { getDepartures } from '../services/transit511.js'
 import { pacificWallTime } from '../lib/pacific.js'
 
 /**
@@ -67,21 +67,21 @@ async function ferry(now: number) {
 }
 
 async function buses(now: number) {
-  if (!apiKey('API_511_TOKEN') && !apiKey('ACTRANSIT_API_TOKEN')) return undefined
+  if (!apiKey('API_511_TOKEN')) return undefined
   const profiles = await busProfiles().catch(noneWithoutKey)
   if (profiles.length === 0) return undefined
-  const panels = await Promise.all(profiles.map(buildActransitPayloadSafe))
+  const stops = await Promise.all(profiles.map((p) => getDepartures(`AC:${p.stopCode}`)))
   return (
-    panels
-      .flatMap(({ line, departures = [] }) => {
-        /** A panel of every line at a stop becomes one entry per line, soonest first. */
-        const routes = line ? [line] : [...new Set(departures.map((d) => d.line ?? ''))]
+    profiles
+      .flatMap(({ line }, i) => {
+        const { departures } = stops[i]
+        /** Every line at a stop becomes one entry per line, soonest first. */
+        const routes = line ? [line] : [...new Set(departures.map((d) => d.line))]
         return routes.map((route) => ({
           route,
           departures: departures
-            .filter((d) => line || (d.line ?? '') === route)
-            .map((d) => ({ at: now + Number(d.minutes) * 60_000 }))
-            .filter((d) => Number.isFinite(d.at))
+            .filter((d) => d.line === route && d.at >= now - 60_000)
+            .map(({ at }) => ({ at }))
             .slice(0, 2),
         }))
       })

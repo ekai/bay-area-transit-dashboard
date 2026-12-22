@@ -9,7 +9,3 @@ export function firstString(v: unknown): string | undefined {
   }
   return undefined
 }
-
-export function toIso(ms: number | null): string | null {
-  return ms != null && Number.isFinite(ms) ? new Date(ms).toISOString() : null
-}

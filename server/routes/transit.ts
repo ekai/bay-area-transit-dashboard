@@ -7,6 +7,7 @@ import {
   getDepartures,
   getLines,
   getNextDepartures,
+  householdStops,
   isAgency,
   parseRef,
   quotaLow,
@@ -59,6 +60,16 @@ router.get('/nearest', async (req, res) => {
     return
   }
   res.json({ stops: await startingStops(agencies) })
+})
+
+/** GET /api/transit/household — the household's AC Transit stops, for a card that lacks them. */
+router.get('/household', async (_req, res) => {
+  try {
+    res.json({ stops: await householdStops() })
+  } catch (err) {
+    console.log('[transit] household failed:', err instanceof Error ? err.message : err)
+    res.status(502).json({ error: 'Couldn’t load the AC Transit stops from 511' })
+  }
 })
 
 /** "SF:16992,GG:44002" → both, or null if there's one it doesn't know. */

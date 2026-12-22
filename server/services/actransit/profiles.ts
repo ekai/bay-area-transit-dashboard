@@ -1,15 +1,13 @@
 import { getSettings } from '../../lib/settings.js'
-import { nearestStop } from '../transit511.js'
-import { linesAtStop } from './stop-lines.js'
+import { getLines, nearestStop } from '../transit511.js'
 import type { ActransitProfile, BusPanel } from './types.js'
 
 /** Someone farther from any AC Transit stop than this isn't served by it. */
-const NEARBY_MI = 1
+export const NEARBY_MI = 1
 
 /**
- * The stops and lines the AC Transit card shows, which the widget and alert watcher follow too:
- * the household's choices, or until there are any, every line at the stop nearest home. None when
- * AC Transit doesn't run there.
+ * The AC Transit stops and lines the widget and alert watcher follow: the household's choices, or
+ * until there are any, every line at the stop nearest home. None when AC Transit doesn't run there.
  */
 export async function busProfiles(): Promise<ActransitProfile[]> {
   const { buses, home } = getSettings()
@@ -18,15 +16,16 @@ export async function busProfiles(): Promise<ActransitProfile[]> {
   return stop ? [await profileFor({ stop: stop.id, stopName: stop.name })] : []
 }
 
-async function profileFor({ stop, stopName, line, label }: BusPanel): Promise<ActransitProfile> {
+/** The lines at a stop, one each way; empty when the timetable can't be had. */
+export const linesAtStop = (stop: string) => getLines([`AC:${stop}`]).catch(() => [])
+
+async function profileFor({ stop, line, label }: BusPanel): Promise<ActransitProfile> {
   return {
-    cacheKey: `${stop}:${line ?? '*'}:${label ?? ''}`,
     stopCode: stop,
     ...(line ? { line } : {}),
     /** An empty list matches any line, for when the stop's lines can't be looked up. */
     lineFilters: line ? [line] : [...new Set((await linesAtStop(stop)).map((l) => l.line))],
     routeDisplay: label ?? (line ? `Line ${line}` : 'All lines'),
-    stopLabel: stopName,
   }
 }
 
