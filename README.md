@@ -215,6 +215,10 @@ start and keep retrying every 15s until that drive is mounted after a reboot.
 
 ## Running persistently (Windows)
 
+Windows support is new. It's tested automatically on a Windows machine, but hasn't had much everyday
+use, so please [open an issue](https://github.com/ekai/bay-area-transit-dashboard/issues) if something
+doesn't work.
+
 To start the dashboard whenever you sign in, and again if it crashes, run this in Command Prompt from
 the project folder. It doesn't need an administrator:
 
