@@ -15,12 +15,19 @@ jobs:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    # With a space, as in many Windows user names.
+    defaults:
+      run:
+        working-directory: transit dashboard
     steps:
       - uses: actions/checkout@v7
+        with:
+          path: transit dashboard
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: transit dashboard/package-lock.json
       - run: npm ci
       - run: npm run check
       - run: npm run build
@@ -54,11 +61,21 @@ jobs:
           Wait-Until 'the dashboard answers' 60 $up
           if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) 'Bay Area Transit Dashboard.lnk'))) { throw 'No Startup shortcut' }
 
-          foreach ($port in 3001, 5173) {
-            Stop-Process -Force -Id (Get-NetTCPConnection -State Listen -LocalPort $port)[0].OwningProcess
-            Wait-Until "losing port $port stops the rest" 15 $down
-            Wait-Until 'it comes back by itself' 60 $up
+          $server = @(Get-NetTCPConnection -State Listen -LocalPort 3001)[0].OwningProcess
+          Stop-Process -Force -Id $server
+          Wait-Until 'the server comes back after a crash' 30 {
+            $now = @(Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAction SilentlyContinue)
+            $now.Count -gt 0 -and $now[0].OwningProcess -ne $server -and (& $up)
           }
+
+          Stop-Process -Force -Id @(Get-NetTCPConnection -State Listen -LocalPort 5173)[0].OwningProcess
+          Wait-Until 'losing Vite stops the rest' 15 $down
+          Wait-Until 'both come back' 60 $up
+
+          $status = Invoke-Dashboard status
+          Write-Output $status
+          if (-not ($status -match '^Running')) { throw 'status does not see it running' }
+          if (-not ((Invoke-Dashboard start) -match 'Already running')) { throw 'start would run a second copy' }
 
           Invoke-Dashboard stop
           Wait-Until 'nothing is left running' 15 $down
@@ -76,4 +93,6 @@ jobs:
       - name: Show the dashboard's log
         if: always() && runner.os == 'Windows'
         shell: powershell
-        run: Get-Content "$env:LOCALAPPDATA\bay-area-transit-dashboard\out.log" -Tail 80 -ErrorAction SilentlyContinue
+        run: |
+          Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | ForEach-Object { $_.CommandLine }
+          Get-Content "$env:LOCALAPPDATA\bay-area-transit-dashboard\out.log" -Encoding UTF8 -Tail 80 -ErrorAction SilentlyContinue

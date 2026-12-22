@@ -198,9 +198,9 @@ LaunchAgent instead of starting `npm run dev` by hand:
 
 The agent runs `npm run dev` through an interactive login shell so it picks up `nvm`-managed
 `node`/`npm` the same way an interactive terminal would; it does **not** need `PATH` set manually.
-`RunAtLoad` starts it at login and `KeepAlive` restarts it if the process ever exits. If either
-the server or Vite dies, `concurrently -k` stops the other, so the whole stack restarts together
-rather than running half-up.
+`RunAtLoad` starts it at login and `KeepAlive` restarts it if the process ever exits. If the
+server crashes, `scripts/serve.mjs` starts it again within a few seconds. If Vite dies, `concurrently -k`
+stops the server too, so the whole stack restarts together rather than running half-up.
 
 If the project is on an external drive that briefly becomes unreadable, the dev stack can crash with `SIGBUS` and leave
 its esbuild helpers orphaned and spinning on the CPU. The server reaps those (esbuild processes from

@@ -16,14 +16,15 @@ $MaxLogBytes = 10MB
 $RestartSeconds = 15
 
 $PowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-# How the background copy is started, and so how it's recognized later.
 $RunCommand = "-File `"$PSCommandPath`" run"
 
-# The background copy, told apart from every other PowerShell by this script's full path.
+# The background copy, told apart from every other PowerShell by this script's full path. Not by the
+# whole of $RunCommand: conhost drops the quotes when the path has no spaces.
 function Get-Runner {
   Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object {
     $_.ProcessId -ne $PID -and $_.CommandLine -and
-    $_.CommandLine.IndexOf($RunCommand, [StringComparison]::OrdinalIgnoreCase) -ge 0
+    $_.CommandLine.IndexOf($PSCommandPath, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+    $_.CommandLine -match '\srun"?\s*$'
   }
 }
 
@@ -90,9 +91,8 @@ switch ($Action) {
       if ((Test-Path $Log) -and (Get-Item $Log).Length -gt $MaxLogBytes) {
         Move-Item -Force $Log (Join-Path $LogFolder 'out.old.log')
       }
-      # Not "dev", which waits for an edit when the server crashes instead of ending.
       # cmd does the redirecting: PowerShell 5.1 would write UTF-16 and dress up stderr as errors.
-      & cmd.exe /d /c "npm.cmd run background >> `"$Log`" 2>&1"
+      & cmd.exe /d /c "npm.cmd run dev >> `"$Log`" 2>&1"
       Start-Sleep -Seconds $RestartSeconds
     }
   }

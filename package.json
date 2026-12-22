@@ -8,10 +8,9 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n server,client -c cyan,magenta \"tsx watch server/index.ts\" \"vite\"",
-    "background": "concurrently -k -n server,client \"tsx server/index.ts\" \"vite\"",
+    "dev": "concurrently -k -n server,client -c cyan,magenta \"node scripts/serve.mjs\" \"vite\"",
     "dev:client": "vite",
-    "dev:server": "tsx watch server/index.ts",
+    "dev:server": "node scripts/serve.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
