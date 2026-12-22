@@ -1,6 +1,7 @@
 import { promises as fs } from 'fs'
 import path from 'path'
 import webpush, { type PushSubscription, type VapidKeys } from 'web-push'
+import { saveFile } from '../lib/save-file.js'
 
 /**
  * Web Push for the Home Screen app: the devices that turned notifications on, and sending to them.
@@ -74,12 +75,7 @@ let ownKeys = false
 export const pushConfigured = () => vapid !== null
 export const vapidPublicKey = () => vapid?.publicKey ?? ''
 
-async function saveKeys(keys: Vapid): Promise<void> {
-  await fs.mkdir(path.dirname(KEYS_FILE), { recursive: true })
-  const tmp = `${KEYS_FILE}.tmp`
-  await fs.writeFile(tmp, `${JSON.stringify(keys, null, 2)}\n`, { mode: 0o600 })
-  await fs.rename(tmp, KEYS_FILE)
-}
+const saveKeys = (keys: Vapid) => saveFile(KEYS_FILE, `${JSON.stringify(keys, null, 2)}\n`, 0o600)
 
 /** null when there's no file; throws when there is one that can't be used, rather than replace it. */
 async function readKeys(): Promise<Vapid | null> {
@@ -179,14 +175,10 @@ export async function loadState(): Promise<PushState> {
 export function saveState(state: PushState): Promise<void> {
   cache = state
   const json = JSON.stringify(state, null, 1)
-  writing = writing.then(async () => {
-    await fs.mkdir(path.dirname(DATA_FILE), { recursive: true })
-    /** Write-then-rename, so a crash mid-write can't leave a truncated file. */
-    const tmp = `${DATA_FILE}.tmp`
-    await fs.writeFile(tmp, json)
-    await fs.rename(tmp, DATA_FILE)
-  })
-  return writing
+  const run = writing.then(() => saveFile(DATA_FILE, json))
+  /** One failed save mustn't stop the ones after it. */
+  writing = run.catch(() => {})
+  return run
 }
 
 export async function addSubscription(sub: PushSubscription): Promise<void> {

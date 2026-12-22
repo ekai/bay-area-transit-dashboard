@@ -1,0 +1,79 @@
+name: Check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+      # In Windows PowerShell 5.1, which every Windows PC has, not the newer one Actions defaults to.
+      - name: Run it in the background, restart it after a crash, and stop it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-Dashboard($action) {
+            powershell -ExecutionPolicy Bypass -File windows\dashboard.ps1 $action
+            if ($LASTEXITCODE -ne 0) { throw "$action failed" }
+          }
+          function Test-Url($url) {
+            try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 $url).StatusCode -eq 200 } catch { $false }
+          }
+          function Wait-Until($what, $seconds, [scriptblock]$test) {
+            $end = (Get-Date).AddSeconds($seconds)
+            while (-not (& $test)) {
+              if ((Get-Date) -gt $end) { throw "Timed out waiting: $what" }
+              Start-Sleep -Seconds 1
+            }
+            Write-Output "OK: $what"
+          }
+          # Through Vite, so this needs both halves.
+          $up = { (Test-Url 'http://localhost:5173/') -and (Test-Url 'http://localhost:5173/api/health') }
+          $down = { -not (Get-NetTCPConnection -State Listen -LocalPort 3001, 5173 -ErrorAction SilentlyContinue) }
+
+          Invoke-Dashboard install
+          Wait-Until 'the dashboard answers' 60 $up
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) 'Bay Area Transit Dashboard.lnk'))) { throw 'No Startup shortcut' }
+
+          foreach ($port in 3001, 5173) {
+            Stop-Process -Force -Id (Get-NetTCPConnection -State Listen -LocalPort $port)[0].OwningProcess
+            Wait-Until "losing port $port stops the rest" 15 $down
+            Wait-Until 'it comes back by itself' 60 $up
+          }
+
+          Invoke-Dashboard stop
+          Wait-Until 'nothing is left running' 15 $down
+          Start-Sleep -Seconds 20
+          if (-not (& $down)) { throw 'It came back after being stopped' }
+
+          # The way signing in starts it.
+          Invoke-Item (Join-Path ([Environment]::GetFolderPath('Startup')) 'Bay Area Transit Dashboard.lnk')
+          Wait-Until 'the Startup shortcut starts it' 60 $up
+
+          Invoke-Dashboard uninstall
+          Wait-Until 'uninstall stops it' 15 $down
+          if (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) 'Bay Area Transit Dashboard.lnk')) { throw 'The shortcut is still there' }
+
+      - name: Show the dashboard's log
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: Get-Content "$env:LOCALAPPDATA\bay-area-transit-dashboard\out.log" -Tail 80 -ErrorAction SilentlyContinue

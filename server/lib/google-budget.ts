@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs'
 import path from 'path'
+import { saveFile } from './save-file.js'
 
 /**
  * Monthly and daily caps on billable Google Maps elements, kept on disk so restarts don't reset
@@ -73,13 +74,7 @@ async function load(): Promise<Usage> {
 function save(state: Usage): Promise<void> {
   const json = JSON.stringify(state, null, 1)
   writing = writing
-    .then(async () => {
-      await fs.mkdir(path.dirname(DATA_FILE), { recursive: true })
-      /** Write-then-rename, so a crash mid-write can't leave a truncated file. */
-      const tmp = `${DATA_FILE}.tmp`
-      await fs.writeFile(tmp, json)
-      await fs.rename(tmp, DATA_FILE)
-    })
+    .then(() => saveFile(DATA_FILE, json))
     .catch((err) => console.log('[google-budget] save failed:', err))
   return writing
 }
