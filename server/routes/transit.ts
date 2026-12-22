@@ -15,6 +15,7 @@ import {
   type Agency,
   type StopRef,
 } from '../services/transit511.js'
+import { getTransitAlerts } from '../services/transit-alerts.js'
 
 /** The Buses & Light Rail and Caltrain cards: stop search and departures (see transit511.ts). */
 const router = Router()
@@ -103,6 +104,16 @@ router.get('/departures', async (req, res) => {
     })
   )
   res.json({ stops: results, quotaLow: quotaLow() })
+})
+
+/** GET /api/transit/alerts?stops=SF:16992,GG:44002 — service alerts, and which stops they're for. */
+router.get('/alerts', async (req, res) => {
+  const refs = parseStops(req.query.stops)
+  if (!refs || fitStops(refs).length < refs.length) {
+    res.status(400).json({ error: 'Unknown stop' })
+    return
+  }
+  res.json({ alerts: await getTransitAlerts(refs) })
 })
 
 /**

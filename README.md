@@ -38,7 +38,7 @@ first time you open it, and starts from what's nearby (see [Your location](#your
   share a stop, their departures are listed together. It starts at the stop nearest home, or the
   nearest of Embarcadero station, San Rafael Transit Center and Diridon Station. Departures come
   from the timetable, with live times where 511 has them ("sched" marks the rest). Tap one for the
-  next three of that line
+  next three of that line. Below them, the service alerts for your stops and lines
 - **Caltrain** — Real-time departures (511) for stations you pick on each device, starting at the one
   nearest home within 6 miles, or San Francisco (4th & King). Tap a departure for the next three
   trains after it, from the timetable past the live feed

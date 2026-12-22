@@ -47,7 +47,7 @@ export type Agency = keyof typeof AGENCIES
  * too far apart, and it says which only let people off. One request covers all of an operator's
  * stops, where StopMonitoring takes one each.
  */
-const fromTimetable = (agency: Agency) => ['SF', 'GG', 'MA', 'SC'].includes(agency)
+export const fromTimetable = (agency: Agency) => ['SF', 'GG', 'MA', 'SC'].includes(agency)
 export const isAgency = (v: unknown): v is Agency =>
   typeof v === 'string' && Object.keys(AGENCIES).includes(v)
 
@@ -117,7 +117,7 @@ export const describe511Error = (err: unknown) =>
     ? 'Paused: 511’s hourly limit was reached'
     : 'Couldn’t reach 511 for live times'
 
-async function fetch511(path: string) {
+export async function fetch511(path: string) {
   const key = requireKey('API_511_TOKEN')
   const sep = path.includes('?') ? '&' : '?'
   const res = await fetchWithTimeout(
@@ -638,7 +638,7 @@ const TOO_EARLY_MS = 5 * 60 * 1000
 /** Far enough to reach Monday from a Friday night, at a stop with only weekday buses. */
 const DAYS_AHEAD: Partial<Record<Agency, number>> = { SF: 3, GG: 3, MA: 3, SC: 3 }
 
-const downloadTimetable = (agency: Agency) => async () =>
+export const downloadTimetable = (agency: Agency) => async () =>
   Buffer.from(await (await fetch511(`datafeeds?operator_id=${agency}`)).arrayBuffer())
 
 /**

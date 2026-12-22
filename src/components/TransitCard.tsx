@@ -18,6 +18,7 @@ import IconButton from './IconButton'
 import LineChoices from './LineChoices'
 import NeedsKey, { type KeyName } from './NeedsKey'
 import NextDeparturesModal, { type DepartureRef } from './NextDeparturesModal'
+import TransitAlerts from './TransitAlerts'
 
 /**
  * A departures card for the stops of one or more 511 operators: Buses & Light Rail, and Caltrain.
@@ -92,6 +93,7 @@ function loadStops(key: string): StopChoice[] | null {
 
 /** Not from a timetable: each of their stops is a 511 request of its own, so a card takes fewer. */
 const LIVE_ONLY: Agency[] = ['CT']
+const isLiveOnly = (agencies: string) => LIVE_ONLY.some((a) => agencies.split(',').includes(a))
 /** Matching the server. */
 const MAX_STOPS = 24
 const MAX_LIVE_STOPS = 4
@@ -130,7 +132,7 @@ function StopPicker({
   const [open, setOpen] = useState<string | null>(null)
   const used = stops.flatMap((s) => s.ids)
   /** Caltrain's "lines" are kinds of train, all worth seeing. */
-  const hasLines = !LIVE_ONLY.some((a) => agencies.split(',').includes(a))
+  const hasLines = !isLiveOnly(agencies)
 
   /** Debounced search; a reply to an older query can't overwrite a newer one. */
   useEffect(() => {
@@ -490,6 +492,8 @@ export default function TransitCard({ agencies, title, icon, storageKey, example
             : 'Refreshing less often: 511’s hourly request limit is running low.'}
         </p>
       )}
+
+      {data?.stops && !isLiveOnly(agencies) && <TransitAlerts boxId={storageKey} stops={stops} />}
 
       {openDeparture && (
         <NextDeparturesModal departure={openDeparture} onClose={() => setOpenDeparture(null)} />
