@@ -457,7 +457,7 @@ export default function TransitCard({
       )}
 
       {data?.stops && (
-        <div className="space-y-4">
+        <div className="space-y-5">
           {stops.map((stop) => {
             const shared = new Set(stop.ids.map(agencyOf)).size > 1
             const departures = stop.ids
@@ -470,16 +470,17 @@ export default function TransitCard({
               .slice(0, stop.ids.length > 2 ? PER_STATION : PER_STOP)
             return (
               <section key={stop.ids.join()}>
-                <h3 className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-sm text-slate-300">
-                  {stop.name}
-                  {/** Where there's more than one, each departure says whose it is instead. */}
-                  <span className="text-xs text-slate-500">
-                    {[
-                      severalOperators && !shared && operators(stop.ids),
-                      stop.lines && `${lineNames(stop.lines)} only`,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                <h3 className="mb-2">
+                  {severalOperators && (
+                    <span className="block font-semibold text-slate-100">
+                      {operators(stop.ids)}
+                    </span>
+                  )}
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm text-slate-300">
+                    {stop.name}
+                    {stop.lines && (
+                      <span className="text-xs text-slate-500">{lineNames(stop.lines)} only</span>
+                    )}
                   </span>
                 </h3>
                 {departures.length === 0 ? (
@@ -490,9 +491,6 @@ export default function TransitCard({
                   <ul className="space-y-1.5">
                     {departures.map((d, i) => {
                       const agency = agencyOf(d.stopId)
-                      const about = [d.name, shared && AGENCY_NAMES[agency]]
-                        .filter(Boolean)
-                        .join(' · ')
                       const rowClass = `flex w-full items-center gap-2.5 rounded px-3 py-2 text-left ${
                         i === 0 ? 'bg-sky-500/15 ring-1 ring-sky-500/40' : 'bg-slate-700/30'
                       }`
@@ -509,9 +507,15 @@ export default function TransitCard({
                             <span className="block truncate text-sm text-slate-300">
                               {d.destination}
                             </span>
-                            {about && (
+                            {(shared || d.name) && (
                               <span className="block truncate text-[11px] text-slate-500">
-                                {about}
+                                {shared && (
+                                  <span className="text-xs font-medium text-slate-300">
+                                    {AGENCY_NAMES[agency]}
+                                  </span>
+                                )}
+                                {shared && d.name && ' · '}
+                                {d.name}
                               </span>
                             )}
                           </span>
