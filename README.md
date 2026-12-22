@@ -5,7 +5,7 @@
 A single-page weather and travel dashboard for the San Francisco Bay Area. It asks where you are the
 first time you open it, and starts from what's nearby (see [Your location](#your-location)).
 
-![The dashboard on a computer: weather with radar, SF Muni and Golden Gate Transit departures, tides, BART, ferries and tunnel traffic cameras, around the Embarcadero in San Francisco](docs/screenshot.png)
+![The dashboard on a computer: weather with radar, SF Muni and AC Transit departures, tides, BART, ferries and tunnel traffic cameras, around the Embarcadero in San Francisco](docs/screenshot.png)
 
 ## Features
 
