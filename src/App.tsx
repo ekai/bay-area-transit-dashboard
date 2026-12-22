@@ -744,14 +744,19 @@ function App() {
   return (
     <div className="safe-area-pad [--safe-pad:1.5rem] min-h-screen bg-slate-900 text-slate-100">
       <header className="mb-8">
-        {/** Sized to the screen on a phone, so the name stays on one line. */}
-        <h1 className="whitespace-nowrap text-[length:min(1.875rem,6vw)] font-bold leading-tight text-sky-400">
-          Bay Area Transit Dashboard
-        </h1>
-        {/** The household's home; a card showing somewhere else on this device says so itself. */}
-        <p className="text-slate-400 mt-1">
-          Weather, transit & traffic{settings && ` for ${settings.home.town}`}
-        </p>
+        <div className="flex items-center gap-2 sm:gap-3">
+          <img src="/favicon.svg?v=2" alt="" className="-ml-1 size-12 shrink-0 sm:size-16" />
+          <div className="min-w-0">
+            {/** Sized to the screen on a phone, so the name stays on one line. */}
+            <h1 className="whitespace-nowrap text-[length:min(1.875rem,5vw)] font-bold leading-tight text-sky-400">
+              Bay Area Transit Dashboard
+            </h1>
+            {/** The household's home; a card showing somewhere else on this device says so itself. */}
+            <p className="mt-1 text-[length:min(1rem,3.7vw)] text-slate-400">
+              Weather, transit & traffic{settings && ` for ${settings.home.town}`}
+            </p>
+          </div>
+        </div>
         <div className="mt-1 flex items-center gap-x-3 text-xs text-slate-500">
           <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5">
             {lastUpdated && <p>Updated {formatTimeAgo(lastUpdated)}</p>}
