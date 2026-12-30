@@ -99,3 +99,65 @@ body {
   padding-bottom: max(var(--safe-pad, 0px), env(safe-area-inset-bottom));
   padding-left: max(var(--safe-pad, 0px), env(safe-area-inset-left));
 }
+
+/* The Weather card's rain jar: drops, water and duck. Still pictures when motion is turned off. */
+.rain-drop {
+  transform: translateY(calc(var(--fall) * var(--at)));
+}
+@keyframes rain-fall {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(var(--fall));
+  }
+}
+@keyframes rain-wave {
+  to {
+    transform: translateX(20px);
+  }
+}
+@keyframes rain-bob {
+  from {
+    transform: translateY(-0.8px) rotate(-3deg);
+  }
+  to {
+    transform: translateY(1px) rotate(3deg);
+  }
+}
+@keyframes rain-hop {
+  40% {
+    transform: translateY(-12px) rotate(-10deg);
+  }
+}
+@keyframes rain-quack {
+  15%,
+  75% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rain-bob,
+.rain-hop {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+.rain-quack {
+  opacity: 0;
+  transform: translateY(6px) scale(0.8);
+  animation: rain-quack 1.2s ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rain-drop {
+    animation: rain-fall linear infinite;
+  }
+  .rain-wave {
+    animation: rain-wave 3s linear infinite;
+  }
+  .rain-bob {
+    animation: rain-bob 1.6s ease-in-out infinite alternate;
+  }
+  .rain-hop {
+    animation: rain-hop 0.5s ease-out;
+  }
+}

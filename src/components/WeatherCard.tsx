@@ -1,9 +1,9 @@
 import { useState, useEffect, useId, useRef } from 'react'
-import type { RainOutlook, WeatherData, WeatherForecastDetail } from '../App'
-import { useNow } from '../lib/time'
+import type { WeatherData, WeatherForecastDetail } from '../App'
 import Card from './Card'
 import AlertBox from './AlertBox'
 import IconButton from './IconButton'
+import RainGauge from './RainGauge'
 import RadarMap, { radarCovers } from './RadarMap'
 
 const ZIP_RE = /^\d{5}$/
@@ -372,48 +372,6 @@ function AirQualityLine({ aqi, pollutant }: { aqi: number; pollutant: string }) 
   )
 }
 
-/** "in 45 min" under an hour, then "in 3 hr". */
-function inTime(ms: number): string {
-  const min = Math.max(5, Math.round(ms / 60_000 / 5) * 5)
-  return min < 60 ? `in ${min} min` : `in ${Math.round(min / 60)} hr`
-}
-
-/**
- * Rain due in the next 12 hours, from the server's 15-minute forecast. Times are absolute, so the
- * "in 2 hr" and the switch to "Raining now" stay right between refreshes.
- */
-function RainLine({ rain }: { rain: RainOutlook }) {
-  const now = useNow()
-  if (rain.end !== null && rain.end <= now) return null
-  const raining = rain.start <= now
-  const easing = rain.endLabel
-    ? `easing around ${rain.endLabel}`
-    : 'not easing in the next 12 hours'
-  const details = [
-    raining ? rain.intensity : `${rain.intensity} at its heaviest`,
-    !raining && rain.chance !== null ? `${rain.chance}% chance` : null,
-    easing,
-  ].filter(Boolean)
-  return (
-    <div className="mb-4 rounded-lg bg-sky-500/10 px-3 py-2 ring-1 ring-sky-500/30">
-      <p className="text-sm font-medium text-sky-200">
-        🌧️{' '}
-        {raining ? (
-          'Raining now'
-        ) : (
-          <>
-            Rain around {rain.startLabel}{' '}
-            <span className="font-normal text-sky-300/80">· {inTime(rain.start - now)}</span>
-          </>
-        )}
-      </p>
-      <p className="mt-0.5 text-xs text-sky-200/70">
-        {details.join(' · ').replace(/^\w/, (c) => c.toUpperCase())}
-      </p>
-    </div>
-  )
-}
-
 const RADAR_KEY = 'weatherRadarOpen'
 
 function loadRadarOpen(): boolean {
@@ -557,7 +515,7 @@ export default function WeatherCard({ data, place: picked, defaultPlace, onPlace
           </div>
         )}
         {data.airQuality && <AirQualityLine {...data.airQuality} />}
-        {data.rain && <RainLine rain={data.rain} />}
+        <RainGauge rain={data.rain} current={current} />
         {data.coords && <RadarSection coords={data.coords} label={data.city ?? place} />}
         {forecast.length > 0 && (
           <div className="border-t border-slate-700 pt-3">

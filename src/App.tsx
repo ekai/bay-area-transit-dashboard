@@ -218,18 +218,20 @@ export interface WeatherData {
   source?: { name: string; url: string }
 }
 
+type RainIntensity = 'light' | 'moderate' | 'heavy'
+
 /** Shape of server/services/rain-outlook.ts's RainOutlook. */
 export interface RainOutlook {
-  /** Epoch ms it starts, or started when it's already raining. */
-  start: number
   /** When it eases; null when it's still going at the end of the 12-hour window. */
   end: number | null
-  intensity: 'light' | 'moderate' | 'heavy'
-  /** Highest chance of precipitation during it, in percent. */
-  chance: number | null
-  /** "4:15 AM", in the place's time zone. */
-  startLabel: string
   endLabel: string | null
+  endsAtNight: boolean
+  /** At its heaviest from here on. */
+  intensity: RainIntensity
+  /** Highest chance of precipitation from here on, in percent. */
+  chance: number | null
+  /** Each quarter hour from when it began until it eases; a dry one has no intensity. */
+  slots: { start: number; label: string; mm: number; intensity: RainIntensity | null }[]
 }
 
 export interface TideDay {

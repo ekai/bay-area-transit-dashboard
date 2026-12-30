@@ -12,9 +12,9 @@ first time you open it, and starts from what's nearby (see [Your location](#your
 - **Weather** — Current conditions, hourly detail and a 5-day forecast, by ZIP or city, from
   OpenWeather, or from [Open-Meteo](https://open-meteo.com/) when there's no key for that;
   current US AQI ([Open-Meteo](https://open-meteo.com/en/docs/air-quality-api), no key) and, for
-  Bay Area ZIPs, BAAQMD's Spare the Air alerts; when rain is due within 12 hours, when it starts,
-  how heavy it gets and when it eases (Open-Meteo's 15-minute forecast, NOAA HRRR in the US, no
-  key); and a looping hour of NWS NEXRAD radar around the
+  Bay Area ZIPs, BAAQMD's Spare the Air alerts; when it's raining or due to within 12
+  hours, an animated rain jar (with a duck) showing how hard, how much and when it ends (Open-Meteo's
+  15-minute forecast, NOAA HRRR in the US, no key); and a looping hour of NWS NEXRAD radar around the
   place ([Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) tiles, no key, lower 48
   states only), collapsible per device
 - **Sun, Moon & Tides** — Sunrise, sunset and hours of daylight, with a note when a clock change is near;

@@ -7,23 +7,35 @@ import { describeFetchError, fetchWithTimeout } from '../lib/http.js'
  * meaningful; OpenWeather's free forecast only has 3-hour steps.
  */
 
+type Intensity = 'light' | 'moderate' | 'heavy'
+
 export interface RainOutlook {
-  /** Epoch ms the rain starts, or started when it's already raining. */
-  start: number
   /** When it eases; null when it's still going at the end of the 12-hour window. */
   end: number | null
-  /** By the heaviest hour: under 2.5 mm/h light, under 7.6 moderate, past that heavy (NWS). */
-  intensity: 'light' | 'moderate' | 'heavy'
-  /** The highest chance of precipitation during it, in percent. */
-  chance: number | null
-  /** "4:15 AM", in the place's own time zone. */
-  startLabel: string
   endLabel: string | null
+  /** Whether it's dark out by then. */
+  endsAtNight: boolean
+  /** At its heaviest from here on. */
+  intensity: Intensity
+  /** The highest chance of precipitation from here on, in percent. */
+  chance: number | null
+  /** Every quarter hour of it, from when it began (up to 12 hours back) until it eases. */
+  slots: {
+    /** Epoch ms the quarter hour starts. */
+    start: number
+    /** That as "4:15 AM", in the place's own time zone. */
+    label: string
+    mm: number
+    /** null when it's dry: a break in the rain. */
+    intensity: Intensity | null
+  }[]
 }
 
 const SLOT_MS = 15 * 60 * 1000
 /** 12 hours ahead, plus the slot under way. */
 const SLOTS = 49
+/** 12 hours back, for how much has fallen already. */
+const PAST_SLOTS = 48
 /** Open-Meteo reports tenths of a millimetre; one tenth in 15 minutes is a wet slot. */
 const WET_MM = 0.1
 /** A spell starts where the next hour brings at least this much: a lone trace isn't rain. */
@@ -44,10 +56,12 @@ interface Minutely {
   time: number[]
   precipitation: (number | null)[]
   precipitation_probability?: (number | null)[]
+  is_day?: (number | null)[]
 }
 
-const intensityOf = (mmPerHour: number): RainOutlook['intensity'] =>
-  mmPerHour < 2.5 ? 'light' : mmPerHour < 7.6 ? 'moderate' : 'heavy'
+/** By the rate: under 2.5 mm/h light, under 7.6 moderate, past that heavy (NWS). */
+const intensityOf = (slotMm: number): Intensity =>
+  slotMm * 4 < 2.5 ? 'light' : slotMm * 4 < 7.6 ? 'moderate' : 'heavy'
 
 /**
  * The first rain spell in the window, from 15-minute totals that each cover the quarter hour
@@ -64,8 +78,13 @@ export function findRain(m: Minutely, now: number, tz: string): RainOutlook | nu
   const onset = mm.findIndex((v, i) => i >= first && v >= WET_MM && hourFrom(i) >= ONSET_HOUR_MM)
   if (onset < 0) return null
 
+  /** Back to when it began, if this is the rest of a spell already under way. */
+  let begin = onset
+  for (let i = onset - 1; i >= 0 && begin - i <= DRY_SLOTS_TO_END; i--) {
+    if (mm[i] >= WET_MM) begin = i
+  }
+
   let lastWet = onset
-  let peak = 0
   let ended = false
   for (let i = onset; i < mm.length; i++) {
     if (mm[i] >= WET_MM) lastWet = i
@@ -73,7 +92,6 @@ export function findRain(m: Minutely, now: number, tz: string): RainOutlook | nu
       ended = true
       break
     }
-    peak = Math.max(peak, hourFrom(i))
   }
 
   const probs = (m.precipitation_probability ?? [])
@@ -84,15 +102,22 @@ export function findRain(m: Minutely, now: number, tz: string): RainOutlook | nu
 
   const label = (ms: number) =>
     new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz })
-  const start = Math.max(at[onset] - SLOT_MS, now)
   const end = ended ? at[lastWet] : null
   return {
-    start,
     end,
-    intensity: intensityOf(peak),
-    chance,
-    startLabel: label(at[onset] - SLOT_MS),
     endLabel: end === null ? null : label(end),
+    endsAtNight: m.is_day?.[lastWet] === 0,
+    intensity: intensityOf(Math.max(...mm.slice(onset, lastWet + 1))),
+    chance,
+    slots: mm.slice(begin, lastWet + 1).map((v, k) => {
+      const start = at[begin + k] - SLOT_MS
+      return {
+        start,
+        label: label(start),
+        mm: v,
+        intensity: v >= WET_MM ? intensityOf(v) : null,
+      }
+    }),
   }
 }
 
@@ -100,7 +125,8 @@ async function loadOutlook(lat: number, lon: number): Promise<RainOutlook | null
   try {
     const res = await fetchWithTimeout(
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-        `&minutely_15=precipitation,precipitation_probability&forecast_minutely_15=${SLOTS}` +
+        `&minutely_15=precipitation,precipitation_probability,is_day` +
+        `&past_minutely_15=${PAST_SLOTS}&forecast_minutely_15=${SLOTS}` +
         `&timezone=auto&timeformat=unixtime`
     )
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
